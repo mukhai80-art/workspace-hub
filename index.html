@@ -108,7 +108,7 @@ main { padding-bottom:60px; }
 .grid2 { display:grid; grid-template-columns:1.18fr 1fr; gap:20px; margin:20px 0; align-items:start; }
 .stack { display:grid; gap:18px; align-content:start; min-width:0; } .stack.top { margin-top:20px; }
 .gap { margin-top:10px; }
-.num { font-size:25px; letter-spacing:-.7px; }
+.num { font-size:25px; letter-spacing:-.7px; } .figures { display:flex; flex-wrap:wrap; gap:14px 40px; }
 b.danger, small.danger, p.danger { color:var(--danger); }
 small.warn { color:var(--warn); background:var(--warn-bg); width:fit-content; padding:1px 6px; border-radius:5px; }
 .badge { display:inline-grid; place-items:center; width:39px; height:39px; border-radius:13px; flex:none; background:var(--soft); color:var(--soft-text); }
@@ -2077,11 +2077,12 @@ function showGrabInput() {
             + card('Today’s activity', logRows(i.logs.filter(x => x.date === today)), showGrab ? btn('+ Grab earnings', "entry('Grab')") : '');
         }
         if (tab === 'Month') {
-          const old = moneySituation.gxbank || moneySituation.cash;
+          const old = moneySituation.gxbank || moneySituation.cash, held = ['Cash', 'GX Bank', 'Boost'].reduce((t, k) => t + (i.a[k] || 0), 0);
+          const figure = (label, v) => `<div><small>${label}</small><b class="num ${v < 0 ? 'danger' : ''}">${v < 0 ? 'Short by ' : ''}${rm(Math.abs(v))}</b></div>`;
           body = summary + '<div class="grid2"><div class="stack">'
             + card('Balances', ['Cash', 'GX Bank', 'Boost'].map(k => row(`<span>${k}</span>`, `<b>${rm(i.a[k] || 0)}</b>`)).join('')
               + (old ? `<div class="note-box">Your earlier Finance page had GX Bank ${rm(Math.round(moneySituation.gxbank * 100))} and cash ${rm(Math.round(moneySituation.cash * 100))}. ${btn('Use these', 'useOldBalances()', 'link')}</div>` : '')
-              + `<hr><small>Projected salary left after bills</small><b class="num ${i.afterBills < 0 ? 'danger' : ''}">${i.afterBills < 0 ? 'Short by ' : ''}${rm(Math.abs(i.afterBills))}</b>`, btn('Edit balances', 'balances()'))
+              + `<hr><div class="figures">${figure('Projected salary left after bills', i.afterBills)}${figure('Total with balances', held + i.afterBills)}</div>`, btn('Edit balances', 'balances()'))
             + card('Monthly bills', i.bs.map(billRow).join('') || empty('bill', 'No bills this month.'), btn('+ Add bill', 'bill()'))
             + '</div><div class="stack">'
             + card('Spending by category', SPEND.map(k => { const v = sum(i.spent.filter(x => x.k === k)); return row(`<span>${k}</span>`, `<span>${rm(v)}</span>`) + bar(v / (sum(i.spent) || 1)); }).join('') + '<small>Log bills separately to avoid double counting.</small>')
