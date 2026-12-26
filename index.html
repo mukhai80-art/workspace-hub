@@ -437,6 +437,32 @@ dialog.modal { inset:0; margin:auto; } dialog.modal[open] { display:block; } dia
   .brand { font-size:16px; gap:5px; }
   #syncButton { padding-inline:5px; }
 }
+/* Shared popup surfaces */
+div.modal, dialog.modal::backdrop { background:rgba(15,23,30,.38); backdrop-filter:blur(4px); }
+div.modal > div, dialog.modal { box-shadow:0 18px 60px #11182730,0 4px 14px #11182712; }
+dialog.modal { width:min(440px,calc(100% - 24px)); }
+.modal .modal-header { gap:12px; padding-bottom:14px; border-bottom:1px solid var(--line2); }
+.modal .icon-btn[aria-label="Close"] { border-radius:50%; background:var(--field); }
+.modal .icon-btn[aria-label="Close"]:hover { background:var(--hover); }
+.modal :is(input,textarea,select):focus-visible { outline:2px solid var(--bar); outline-offset:1px; }
+.popup-heading { display:flex; align-items:center; gap:12px; }
+.popup-heading h2 { flex:1; min-width:0; }
+#popupMessage { margin:0; color:var(--muted); line-height:1.55; white-space:pre-line; overflow-wrap:anywhere; }
+#popupField { font-weight:600; color:var(--text); }
+#popupInput { font-weight:400; min-height:46px; }
+#popupInput[aria-invalid] { border-color:var(--danger); outline-color:var(--danger); }
+#popupError, .field-error { color:var(--danger); }
+.field-error { display:block; padding:6px 0; font-weight:500; }
+.popup-actions { display:flex; justify-content:flex-end; gap:10px; border-top:1px solid var(--line2); padding-top:16px; margin-top:4px; }
+.popup-actions button { min-width:90px; min-height:42px; }
+.destructive #popupIcon { color:var(--danger); background:color-mix(in srgb,var(--danger) 11%,transparent); }
+.destructive #popupAccept { background:var(--danger-fill); color:white; }
+.destructive #popupAccept:hover { filter:brightness(.9); }
+.toast { box-shadow:0 5px 22px #11182724; overflow-wrap:anywhere; }
+@media (prefers-reduced-motion:no-preference) {
+  div.modal > div, dialog.modal[open], .toast { animation:popup-in .16s ease-out; }
+  @keyframes popup-in { from { opacity:0; transform:translateY(6px); } }
+}
   </style>
 </head>
 <body>
@@ -559,6 +585,24 @@ dialog.modal { inset:0; margin:auto; } dialog.modal[open] { display:block; } dia
     <section id="view-finance" class="view"><div id="moneyApp"></div></section>
   </main>
 
+  <dialog class="modal" id="workspaceDialog" aria-labelledby="popupTitle" aria-describedby="popupMessage">
+    <form novalidate>
+      <div class="popup-heading">
+        <span class="badge" id="popupIcon"></span>
+        <h2 id="popupTitle"></h2>
+        <button class="icon-btn" type="button" aria-label="Close" onclick="this.closest('dialog').close()"><i data-i="close"></i></button>
+      </div>
+      <p id="popupMessage"></p>
+      <label id="popupField">Web address
+        <input id="popupInput" type="url" placeholder="https://example.com" autocapitalize="off" spellcheck="false" aria-describedby="popupError">
+        <small id="popupError" role="alert" hidden>Enter a link starting with https://, http:// or www.</small>
+      </label>
+      <div class="popup-actions">
+        <button type="button" class="btn soft" id="popupCancel" onclick="this.closest('dialog').close()">Cancel</button>
+        <button class="btn primary" id="popupAccept" type="submit"></button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="moneyDlg" class="modal"></dialog>
 
   <div id="goalModal" class="modal" role="dialog" aria-modal="true" aria-label="Goal"><div class="wide">
@@ -895,7 +939,7 @@ dialog.modal { inset:0; margin:auto; } dialog.modal[open] { display:block; } dia
         writeCache(name, next);
       } catch (e) {
         if (token !== epoch) return;
-        if (e.message === 'limit' && s.error !== 'limit') alert('Your ' + name + ' are too large to sync (about 950 KB). They are still saved on this device. Delete some old ones to sync again.');
+        if (e.message === 'limit' && s.error !== 'limit') showNotice('Your ' + name + ' are too large to sync (about 950 KB). They are still saved on this device. Delete some old ones to sync again.');
         s.error = e.message === 'limit' ? 'limit' : 'retry';
         if (s.error === 'retry') { clearTimeout(retryTimer); retryTimer = setTimeout(pushAll, 15000); }
       } finally {
@@ -951,12 +995,12 @@ dialog.modal { inset:0; margin:auto; } dialog.modal[open] { display:block; } dia
       }, failed);
       stopListening = () => { stopPocket(); stopSections(); };
     }
-    function offerLocalCopy() {
+    async function offerLocalCopy() {
       const asked = 'wsHub:asked:' + user.uid;
       const local = SECTIONS.filter(n => n !== 'settings' && loadCache(n, 'local').data !== defaultJson(n));
       if (!local.length || localStorage.getItem(asked)) return;
       localStorage.setItem(asked, 'yes');
-      if (!confirm('This browser has records saved without an account. Add them to ' + user.email + '?\n\nCancel keeps them separate.')) return;
+      if (!await ask('Add local records', 'This browser has records saved without an account. Add them to ' + user.email + '?\n\nCancel keeps them separate.', 'Add records', 'copy')) return;
       addRecords(Object.fromEntries(local.map(n => [n, JSON.parse(loadCache(n, 'local').data)])));
     }
     // Adds records without replacing anything already here
@@ -989,22 +1033,22 @@ dialog.modal { inset:0; margin:auto; } dialog.modal[open] { display:block; } dia
       showSync(); updateAccountPanel();
     }
     async function signIn() {
-      if (!ready) { if (confirm('Google sign-in could not load. Your records stay on this device. Reload and try again?')) location.reload(); return; }
+      if (!ready) { if (await ask('Sign in again', 'Google sign-in could not load. Your records stay on this device. Reload and try again?', 'Reload', 'repeat')) location.reload(); return; }
       try {
         const provider = new A.GoogleAuthProvider();
         provider.setCustomParameters({ prompt: 'select_account' });
         await A.signInWithPopup(auth, provider);
         closeProfileModal();
       } catch (e) {
-        if (!/popup-closed|cancelled-popup/.test(e.code || '')) alert('Google sign-in did not finish. Allow pop-ups and try again. ' + (e.code || ''));
+        if (!/popup-closed|cancelled-popup/.test(e.code || '')) showNotice('Google sign-in did not finish. Allow pop-ups and try again. ' + (e.code || ''));
       }
     }
     async function signOutUser() {
       flushNotepad();
       const dirty = SECTIONS.some(isDirty);
-      if (dirty && !confirm('Some changes have not reached the cloud yet. They stay on this device and sync next time you sign in here.\n\nSign out anyway?')) return;
+      if (dirty && !await ask('Sign out', 'Some changes have not reached the cloud yet. They stay on this device and sync next time you sign in here.\n\nSign out anyway?', 'Sign out', 'open')) return;
       const uid = user.uid;
-      try { await A.signOut(auth); } catch (e) { return alert('Sign-out failed. Please try again.'); }
+      try { await A.signOut(auth); } catch (e) { return showNotice('Sign-out failed. Please try again.'); }
       if (!dirty) SECTIONS.forEach(n => localStorage.removeItem(cacheKey(uid, n)));
       showToast('Signed out');
     }
@@ -1042,11 +1086,11 @@ dialog.modal { inset:0; margin:auto; } dialog.modal[open] { display:block; } dia
         const count = n => { const s = CLEAN[n](sections[n]); return Array.isArray(s) ? s.length : n === 'gym' ? Object.keys(s).length : s.items.length; };
         const p = sections.pocket ? checkPocket(sections.pocket) : null, moneyText = p ? p.logs.length + ' money entries, ' + p.bills.length + ' bills and ' + p.debts.length + ' debts' : '';
         const others = Object.keys(sections).some(n => n !== 'pocket');
-        if (!confirm('Add ' + [others ? count('tasks') + ' tasks, ' + count('notes') + ' notes, ' + count('goals') + ' goals, ' + count('gym') + ' tracker days' : '', moneyText].filter(Boolean).join(', ') + '?\n\nNothing already here is replaced.')) return;
+        if (!await ask('Import backup', 'Add ' + [others ? count('tasks') + ' tasks, ' + count('notes') + ' notes, ' + count('goals') + ' goals, ' + count('gym') + ' tracker days' : '', moneyText].filter(Boolean).join(', ') + '?\n\nNothing already here is replaced.', 'Import', 'copy')) return;
         delete sections.settings;
         addRecords(sections);
         showToast('Import complete');
-      } catch (e) { alert('This file could not be read as a workspace backup.'); }
+      } catch (e) { showNotice('This file could not be read as a workspace backup.'); }
     }
 
     // --- Redraw, without interrupting someone who is typing ---
@@ -1072,6 +1116,92 @@ dialog.modal { inset:0; margin:auto; } dialog.modal[open] { display:block; } dia
     // ===================================================================
     // 3. INITIALIZATION & DATA FETCHING
     // ===================================================================
+
+    // Keep background notices from interrupting a decision already on screen.
+    let popupQueue = Promise.resolve();
+    function ask(title, message, action, symbol = 'check', danger = false) {
+      const owner = who();
+      const result = popupQueue.then(() => new Promise(resolve => {
+        if (owner !== who()) return resolve(false);
+        const dialog = document.getElementById('workspaceDialog');
+        const get = name => dialog.querySelector('#popup' + name);
+        const link = symbol === 'link', input = get('Input'), error = get('Error');
+        const accept = get('Accept'), cancel = get('Cancel');
+        dialog.classList.toggle('destructive', danger);
+        dialog.returnValue = '';
+        get('Icon').innerHTML = icon(symbol);
+        get('Title').textContent = title;
+        get('Message').textContent = message;
+        accept.textContent = action || 'OK';
+        cancel.hidden = !action;
+        get('Field').hidden = !link;
+        input.value = '';
+        input.oninput = () => {
+          error.hidden = true;
+          input.removeAttribute('aria-invalid');
+        };
+        input.oninput();
+        dialog.querySelector('form').onsubmit = event => {
+          event.preventDefault();
+          if (link) {
+            const url = input.value.trim();
+            try {
+              if (!/^(https?:\/\/|www\.)/i.test(url)) throw Error();
+              new URL(linkUrl(url));
+            } catch {
+              error.hidden = false;
+              input.setAttribute('aria-invalid', 'true');
+              input.focus();
+              return;
+            }
+          }
+          dialog.close('accept');
+        };
+        dialog.onclose = () => {
+          const accepted = dialog.returnValue === 'accept' && owner === who();
+          resolve(accepted && (link ? input.value.trim() : true));
+        };
+        dialog.showModal();
+        (link ? input : danger ? cancel : accept).focus();
+      }));
+      popupQueue = result.then(() => {}, () => {});
+      return result;
+    }
+    function showNotice(message) {
+      ask('Please check', message, '', 'bell');
+    }
+    function askDelete(message) {
+      return ask('Confirm deletion', message, 'Delete', 'trash', true);
+    }
+
+    // Show the browser's validation text next to the first invalid field.
+    let checkingFields = false;
+    document.addEventListener('invalid', event => {
+      const field = event.target;
+      if (!field.matches('input,select,textarea')) return;
+      event.preventDefault();
+      if (checkingFields) return;
+      checkingFields = true;
+      setTimeout(() => { checkingFields = false; }, 0);
+      const message = document.createElement('small');
+      message.className = 'field-error';
+      message.role = 'alert';
+      message.textContent = field.validationMessage;
+      const container = field.closest('label') || field;
+      const previous = container.nextElementSibling;
+      if (previous?.classList.contains('field-error')) previous.remove();
+      container.after(message);
+      field.setAttribute('aria-invalid', 'true');
+      const clear = () => {
+        message.remove();
+        field.removeAttribute('aria-invalid');
+        field.removeEventListener('input', clear);
+        field.removeEventListener('change', clear);
+      };
+      field.addEventListener('input', clear);
+      field.addEventListener('change', clear);
+      field.focus();
+    }, true);
 
     function showToast(msg) {
       const container = document.getElementById('toastContainer');
@@ -1237,20 +1367,20 @@ dialog.modal { inset:0; margin:auto; } dialog.modal[open] { display:block; } dia
       saveSection('tasks');
     }
 
-    function deleteTaskItem(id) {
-      if (!confirm('Delete this task?')) return;
+    async function deleteTaskItem(id) {
+      if (!await askDelete('Delete this task?')) return;
       tasks = tasks.filter(t => t.id !== id);
       updateAllUI();
 
       saveSection('tasks');
     }
 
-    function clearCompletedTasks() {
+    async function clearCompletedTasks() {
       const done = tasks.filter(t => t.completed);
       if (done.length === 0) return showToast('No completed tasks');
-      if (!confirm('Clear ' + done.length + ' completed tasks?')) return;
+      if (!await ask('Clear completed tasks', 'Clear ' + done.length + ' completed tasks?', 'Clear tasks', 'trash', true)) return;
 
-      tasks = tasks.filter(t => !t.completed);
+      tasks = tasks.filter(t => !t.completed || !done.some(x => x.id === t.id));
       updateAllUI();
 
       saveSection('tasks');
@@ -1339,21 +1469,16 @@ dialog.modal { inset:0; margin:auto; } dialog.modal[open] { display:block; } dia
       saveSection('tasks');
     }
 
-function quickAddLinkInline(taskId) {
+async function quickAddLinkInline(taskId) {
       const t = tasks.find(x => x.id === taskId);
       if (!t) return;
 
-      const url = prompt('Paste URL to attach to "' + t.task + '":');
-      if (!url || !url.trim()) return;
-
-      const cleanUrl = url.trim();
-      if (!cleanUrl.startsWith('http') && !cleanUrl.startsWith('www')) {
-        showToast('Please enter a valid URL (http:// or https://)');
-        return;
-      }
-
-      if (!Array.isArray(t.references)) t.references = [];
-      t.references.push(cleanUrl);
+      const cleanUrl = await ask('Attach a link', 'Add a web link to “' + t.task + '”.', 'Attach link', 'link');
+      if (!cleanUrl) return;
+      const current = tasks.find(x => x.id === taskId);
+      if (!current) return showToast('This task is no longer available.');
+      if (!Array.isArray(current.references)) current.references = [];
+      current.references.push(cleanUrl);
 
       renderTasks();
       showToast('Link attached!');
@@ -1828,14 +1953,14 @@ function updateSubtaskTitleInline(taskId, subId, newTitle) {
         showToast('Created new note');
     }
 
-    function deleteCurrentNoteFromPad() {
+    async function deleteCurrentNoteFromPad() {
       if (!activeNoteId) return;
       const note = notes.find(n => n.id === activeNoteId);
       if (!note) return;
 
-      if (!confirm('Delete "' + note.title + '"?')) return;
+      if (!await askDelete('Delete "' + note.title + '"?')) return;
 
-const delId = activeNoteId;
+const delId = note.id;
 notes = notes.filter(n => n.id !== delId);
 activeNoteId = null; // Clears the selection to return to a blank state
 renderNotes();
@@ -2052,7 +2177,7 @@ function showReasonInput() {
       Money.editShift(activeDateStr);
     }
 
-    function quickSave(choice) {
+    async function quickSave(choice) {
       let data = parseDay(activeDateStr);
       let shouldDelete = false;
 
@@ -2063,7 +2188,7 @@ function showReasonInput() {
         if (!data.grab) data.status = 'blue';
       } else if (choice === 'clear') {
         const shift = grabShift(activeDateStr);
-        if (shift && !Money.removeLog(shift.id)) return;
+        if (shift && !await Money.removeLog(shift.id)) return;
         shouldDelete = true;
       }
 
@@ -2250,7 +2375,7 @@ function showReasonInput() {
       function commit(change) {
         const next = JSON.parse(JSON.stringify(pocket));
         if (change(next) === false) return false;
-        try { checkPocket(next); } catch (e) { alert('That change could not be saved. Check the amount and date.'); return false; }
+        try { checkPocket(next); } catch (e) { showNotice('That change could not be saved. Check the amount and date.'); return false; }
         pocket = next;
         $('#moneyDlg').close();
         saveSection('pocket'); render(); renderHome();
@@ -2303,7 +2428,7 @@ function showReasonInput() {
           + paymentField(info.a, true, current?.receivedIn)
           + `<label>Remark (optional)<input name="remark" maxlength="120" autocomplete="off" value="${esc(current?.remark || '')}"></label>`,
           ({ v, receivedIn, remark }) => {
-            if (!same(current, grabShift(date))) return alert('This shift changed. Reopen it to see the latest earnings.');
+            if (!same(current, grabShift(date))) return showNotice('This shift changed. Reopen it to see the latest earnings.');
             // Stable per-day ID makes simultaneous saves merge into a single deposit.
             const id = current?.id || '00000000-0000-4000-8000-0000' + date.replaceAll('-', '');
             if (commit(db => {
@@ -2321,7 +2446,7 @@ function showReasonInput() {
         if (!accountKeys.includes(source)) return false;
         const available = monthInfo(klDate().slice(0, 7)).a[source];
         if (v > available) {
-          alert(accounts[source] + ' has ' + rm(available) + '. Choose another account or update your balance.');
+          showNotice(accounts[source] + ' has ' + rm(available) + '. Choose another account or update your balance.');
           return false;
         }
         return add(k, v, { ...extra, paidFrom: source });
@@ -2464,11 +2589,14 @@ function showReasonInput() {
           showToast(k + ' · ' + rm(v) + ' saved');
         }
       }
-      function removeLog(id) {
+      async function removeLog(id) {
         const x = pocket.logs.find(y => y.id === id);
         if (!x) return;
-        if (x.k === 'Savings' && (saved() < x.v || overdrawn(pocket.logs.filter(y => y.id !== id)))) return alert('Undo the later withdrawal or move first.');
-        if (!confirm('Undo ' + (x.name || x.k) + ' · ' + rm(x.moved || x.v) + (x.receivedIn ? ' from ' + accounts[x.receivedIn] + ' and Tracker' : '') + '?')) return false;
+        const blocked = () => x.k === 'Savings' && (saved() < x.v || overdrawn(pocket.logs.filter(y => y.id !== id)));
+        if (blocked()) return showNotice('Undo the later withdrawal or move first.');
+        if (!await ask('Undo entry', 'Undo ' + (x.name || x.k) + ' · ' + rm(x.moved || x.v) + (x.receivedIn ? ' from ' + accounts[x.receivedIn] + ' and Tracker' : '') + '?', 'Undo', 'undo', true)) return false;
+        if (!same(x, pocket.logs.find(y => y.id === id))) return showNotice('This entry changed. Check it again before undoing.');
+        if (blocked()) return showNotice('Undo the later withdrawal or move first.');
         const removed = commit(db => { db.logs = db.logs.filter(y => y.id !== id); });
         if (removed && x.receivedIn) refreshTracker();
         return removed;
@@ -2496,26 +2624,26 @@ function showReasonInput() {
         const last = [...pocket.logs].reverse().find(x => x.k === 'Savings' && x.place);
         modal('Add savings', amount() + placeField('Where are you saving it?', 'place', last && last.place), o => {
           const place = chosenPlace(o, 'place');
-          if (!place) return alert('Type the name of the place.');
+          if (!place) return showNotice('Type the name of the place.');
           if (add('Savings', o.v, { place, name: 'Savings · ' + place })) showToast(rm(o.v) + ' saved in ' + place);
         });
       }
       function takeOut() {
-        if (saved() <= 0) return alert('There are no savings to take out yet.');
+        if (saved() <= 0) return showNotice('There are no savings to take out yet.');
         modal('Take out', amount() + fromField('From') + '<label>Reason (optional)<input type="text" name="why" maxlength="60" placeholder="e.g. Car repair" autocomplete="off"></label>', o => {
           const place = o.from.slice(1), why = o.why.trim().replace(/\s+/g, ' ');
-          if (o.v > saved() || o.v > (placeTotals()[place] || 0)) return alert('That is more than you have there.');
+          if (o.v > saved() || o.v > (placeTotals()[place] || 0)) return showNotice('That is more than you have there.');
           add('Savings', -o.v, { ...(place && { place }), name: ['Withdrawal', place, why].filter(Boolean).join(' · ') });
         });
       }
       // One entry of RM 0, so the total stays right on the Pocket site too
       function moveSavings() {
-        if (!Object.values(placeTotals()).some(v => v > 0)) return alert('There are no savings to move yet.');
+        if (!Object.values(placeTotals()).some(v => v > 0)) return showNotice('There are no savings to move yet.');
         modal('Move savings', amount() + fromField('From') + placeField('To', 'place'), o => {
           const from = o.from.slice(1), place = chosenPlace(o, 'place');
-          if (!place) return alert('Type the name of the place.');
-          if (place === from) return alert('Choose two different places.');
-          if (o.v > (placeTotals()[from] || 0)) return alert('That is more than you have there.');
+          if (!place) return showNotice('Type the name of the place.');
+          if (place === from) return showNotice('Choose two different places.');
+          if (o.v > (placeTotals()[from] || 0)) return showNotice('That is more than you have there.');
           add('Savings', 0, { moved: o.v, from, place, name: 'Moved ' + rm(o.v) + ' · ' + placeName(from) + ' to ' + place });
         }, 'Move');
       }
@@ -2525,13 +2653,13 @@ function showReasonInput() {
         const d = pocket.debts.find(x => x.id === id);
         modal(d ? 'Log a payment' : 'Grab earnings', amount() + (d ? '<small>Only record payments you haven’t marked paid in Month.</small>' : ''), o => {
           const now = d && pocket.debts.find(x => x.id === id);
-          if (d && (!now || o.v > remaining(now))) return alert('Amount exceeds the remaining balance.');
+          if (d && (!now || o.v > remaining(now))) return showNotice('Amount exceeds the remaining balance.');
           add(k, o.v, d ? { debt: id, name: now.name } : {});
         });
       }
       function editGoal() {
         modal('Savings goal', field('Goal (RM)', 'goal', rmValue(pocket.goal), 'money', 0.01) + field('Target date', 'end', pocket.end, 'date') + field('Already saved before tracking (RM)', 'base', rmValue(pocket.base)), o => {
-          if (saved() - pocket.base + o.base < 0) return alert('Opening amount must cover withdrawals.');
+          if (saved() - pocket.base + o.base < 0) return showNotice('Opening amount must cover withdrawals.');
           commit(db => { Object.assign(db, o); });
         }, 'Save goal');
       }
@@ -2539,25 +2667,27 @@ function showReasonInput() {
       function debt(id) {
         const d = pocket.debts.find(x => x.id === id) || {};
         modal(id ? 'Edit debt' : 'Add debt', field('Debt name', 'name', d.name || '', 'text maxlength=60') + amount(d.v), o => {
-          if (id && o.v < paidOff(id)) return alert('Amount is less than payments made.');
+          if (id && o.v < paidOff(id)) return showNotice('Amount is less than payments made.');
           commit(db => {
             if (!id) return void db.debts.push({ ...o, id: crypto.randomUUID() });
             const now = db.debts.find(x => x.id === id);
-            if (!now) { alert('This debt was removed on another device.'); return false; }
+            if (!now) { showNotice('This debt was removed on another device.'); return false; }
             Object.assign(now, o);
           });
         }, 'Save debt', id ? btn('Delete debt', `deleteDebt('${id}')`, 'danger') : '');
       }
-      function deleteDebt(id) {
-        if ([...pocket.logs, ...pocket.bills].some(x => x.debt === id)) return alert('This debt has linked bills or payments.');
-        if (confirm('Delete debt?')) commit(db => { db.debts = db.debts.filter(x => x.id !== id); });
+      async function deleteDebt(id) {
+        if ([...pocket.logs, ...pocket.bills].some(x => x.debt === id)) return showNotice('This debt has linked bills or payments.');
+        if (!await askDelete('Delete debt?')) return;
+        if ([...pocket.logs, ...pocket.bills].some(x => x.debt === id)) return showNotice('This debt now has linked payments or bills.');
+        commit(db => { db.debts = db.debts.filter(x => x.id !== id); });
       }
       function pay(id, m) {
         const b = bills(m).find(x => x.id === id);
         if (!b || b.paid) return;
         modal('Pay bill', `<p>${esc(b.name)} · ${rm(b.v)}</p>` + paymentField(monthInfo(klDate().slice(0, 7)).a), o => {
           const current = bills(m).find(x => x.id === id);
-          if (!current || current.paid || current.v !== b.v) return alert('Bill changed. Close and reopen this payment.');
+          if (!current || current.paid || current.v !== b.v) return showNotice('Bill changed. Close and reopen this payment.');
           charge('Bill', b.v, o.paidFrom, { name: b.name, bill: id, month: m, debt: b.debt });
         }, 'Mark paid');
       }
@@ -2580,13 +2710,13 @@ function showReasonInput() {
         const b = pocket.bills.find(x => x.id === id) || {}, m = tab === 'Month' ? month : klDate().slice(0, 7);
         const paidLater = () => id && pocket.logs.some(x => x.bill === id && x.month >= m);
         const blocked = 'Undo payments for this and later months before editing.';
-        if (paidLater()) return alert(blocked);
+        if (paidLater()) return showNotice(blocked);
         modal(id ? 'Edit bill' : 'Add bill', field('Bill name', 'name', b.name || '', 'text maxlength=60') + amount(b.v) + `<label>Pay on which day of the month?<select name="day" required onchange="Money.billDue(this.form,'${m}')"><option value="" disabled ${b.day ? '' : 'selected'}>Choose a day</option>${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${+b.day === i + 1 ? 'selected' : ''}>${ordinal(i + 1)}</option>`).join('')}</select></label>`
           + (id ? '' : `<label hidden>First payment<select name="first" onchange="Money.billDue(this.form,'${m}')"></select></label>`) + '<p class="due-hint" role="status" hidden></p>'
           + `<label>Repeats<select name="repeat" onchange="Money.billDue(this.form,'${m}')"><option value="yes">Monthly</option><option value="no" ${b.end ? 'selected' : ''}>Once</option></select></label><label>Paying this goes toward a debt<select name="debt"><option value="">None</option>`
           + pocket.debts.filter(d => remaining(d) > 0 || d.id === b.debt).map(d => `<option value="${d.id}" ${d.id === b.debt ? 'selected' : ''}>${esc(d.name)}</option>`).join('')
           + '</select></label>' + (id ? `<small>Changes apply from ${monthName(m)} onward.</small>` : ''), ({ first, ...o }) => {
-          if (paidLater()) return alert(blocked);
+          if (paidLater()) return showNotice(blocked);
           const start = first || m;
           if (tab === 'Month') month = start; // show the month it was added to
           if (commit(db => { if (id) endBill(db, id, m); db.bills.push({ ...o, id: crypto.randomUUID(), start, end: o.repeat === 'no' ? start : '' }); })) showToast(o.name + ' is due ' + fmt(dueDate(start, +o.day)));
@@ -2599,7 +2729,7 @@ function showReasonInput() {
         if (b.start === m) db.bills = db.bills.filter(x => x.id !== id); else b.end = shift(m, -1);
       }
       function deleteBill(id, m) {
-        if (pocket.logs.some(x => x.bill === id && x.month >= m)) return alert('Undo payments for this and later months before editing.');
+        if (pocket.logs.some(x => x.bill === id && x.month >= m)) return showNotice('Undo payments for this and later months before editing.');
         commit(db => endBill(db, id, m));
       }
 
@@ -2631,13 +2761,13 @@ function showReasonInput() {
           + field('Name', 'name', d.name || '', 'text maxlength=80') + amount(d.amount == null ? null : Math.round(d.amount * 100), 'Target (RM)') + field('Saved so far (RM)', 's', String(d.saved)) + `<label>Due date (optional)<input type="date" name="dueDate" value="${d.dueDate || ''}"></label>`, o => {
           const values = { type: o.type, name: o.name.trim(), amount: o.v / 100, saved: o.s / 100, dueDate: o.dueDate };
           const now = debtsList.find(x => x.id === id);
-          if (id && !now) return alert('This plan was removed on another device.');
+          if (id && !now) return showNotice('This plan was removed on another device.');
           if (now) Object.assign(now, values); else debtsList.push({ id: 'fin_' + Date.now(), ...values, priority: debtsList.length + 1, status: 'inprogress' });
           $('#moneyDlg').close(); savePlans();
           if (values.saved >= values.amount) { celebrate(); showToast('Target reached!'); }
         }, 'Save plan', id ? btn('Delete plan', `deletePlan('${id}')`, 'danger') : '');
       }
-      function deletePlan(id) { if (confirm('Delete this plan?')) { debtsList = debtsList.filter(d => d.id !== id); $('#moneyDlg').close(); savePlans(); } }
+      async function deletePlan(id) { if (await askDelete('Delete this plan?')) { debtsList = debtsList.filter(d => d.id !== id); $('#moneyDlg').close(); savePlans(); } }
       function togglePlan(id) {
         const d = debtsList.find(x => x.id === id);
         if (!d) return;
@@ -2654,7 +2784,7 @@ function showReasonInput() {
       function moveDebt(id) { // a debt from the earlier Finance page
         const d = debtsList.find(x => x.id === id), sen = v => Math.max(0, Math.round(v * 100));
         if (!d) return;
-        if (!sen(d.amount)) return alert('Add an amount to this debt first.');
+        if (!sen(d.amount)) return showNotice('Add an amount to this debt first.');
         const key = crypto.randomUUID(), name = (d.name || 'Debt').slice(0, 60), paid = Math.min(sen(d.saved), sen(d.amount));
         if (!commit(db => {
           db.debts.push({ name, v: sen(d.amount), id: key });
@@ -2816,8 +2946,8 @@ function reopenGoal(goalId) {
   persistGoalUpdate(goal);
 }
 
-function deleteGoalCard(id) {
-  if (!confirm('Delete this goal card?')) return;
+async function deleteGoalCard(id) {
+  if (!await askDelete('Delete this goal card?')) return;
   goals = goals.filter(g => g.id !== id);
   renderGoals();
   renderHome();
@@ -2920,7 +3050,7 @@ function toggleNoteCheckbox(noteId, checkboxEl) {
       // No re-render needed! The native <label> handles the checkmark instantly.
     }
 
-    function handleNoteDeleteAction() {
+    async function handleNoteDeleteAction() {
       // 1. Bulk Delete Mode
       if (isNoteSelectMode) {
         if (selectedNotesForDelete.size === 0) {
@@ -2928,7 +3058,7 @@ function toggleNoteCheckbox(noteId, checkboxEl) {
           return;
         }
         
-        if (!confirm('Delete ' + selectedNotesForDelete.size + ' selected notes?')) return;
+        if (!await askDelete('Delete ' + selectedNotesForDelete.size + ' selected notes?')) return;
         
         const idsToDelete = Array.from(selectedNotesForDelete);
         
@@ -3050,8 +3180,8 @@ function toggleNoteCheckbox(noteId, checkboxEl) {
     const notifyOn = () => devicePref('notify') === 'on' && 'Notification' in window && Notification.permission === 'granted';
     async function toggleNotify() {
       if (notifyOn()) { devicePref('notify', null); showToast('Daily notification off'); }
-      else if (!('Notification' in window)) alert('This browser cannot show notifications.');
-      else if (await Notification.requestPermission() !== 'granted') alert('Notifications are blocked. Allow them for this site in your browser settings, then try again.');
+      else if (!('Notification' in window)) showNotice('This browser cannot show notifications.');
+      else if (await Notification.requestPermission() !== 'granted') showNotice('Notifications are blocked. Allow them for this site in your browser settings, then try again.');
       else { devicePref('notify', 'on'); devicePref('notified', getTodayDateStr()); await notify(true); showToast('Daily notification on'); }
       applySettings(); renderHome();
     }
@@ -3292,7 +3422,7 @@ function toggleNoteCheckbox(noteId, checkboxEl) {
     }
 
     document.querySelectorAll('[data-i]').forEach(i => { i.outerHTML = icon(i.dataset.i); });
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('div.modal').forEach(m => { m.style.display = 'none'; }); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) document.querySelectorAll('div.modal').forEach(m => { m.style.display = 'none'; }); });
     document.querySelectorAll('div.modal').forEach(m => m.addEventListener('mousedown', e => { if (e.target === m && m.id === 'profileModal') closeProfileModal(); }));
     showMenuState();
     window.addEventListener('DOMContentLoaded', () => { applySettings(); navigateTo('home'); }); // after the records are loaded
