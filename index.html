@@ -2301,7 +2301,9 @@ function showReasonInput() {
     const accountKeys = Object.keys(accounts);
     // A dated deposit is shared by Tracker and Finance. Older unassigned Grab entries stay separate.
     const grabShift = date => pocket.logs.find(x => x.receivedIn && x.date === date);
-    const SPEND = ['Food', 'Petrol', 'Shopping', 'Bike', 'Family', 'Other'];
+    const QUICK_SPEND = ['Food', 'Petrol', 'Shopping', 'ASB', 'Cash Box', 'Other'];
+    // Keep older categories valid for saved entries and account deductions.
+    const SPEND = [...QUICK_SPEND, 'Bike', 'Family'];
     const klDate = () => new Date(Date.now() + 28800000).toISOString().slice(0, 10);
     const emptyPocket = () => ({ months: {}, bills: [], debts: [], logs: [], goal: 100000, end: (Number(klDate().slice(0, 4)) + 1) + '-12-31', base: 0, grab: 0 });
     // Money is never "tidied up": a record that looks wrong is refused, so it can't overwrite good data
@@ -2527,7 +2529,7 @@ function showReasonInput() {
           const urgent = due.filter(b => b.days <= 3), spentToday = i.spent.filter(x => x.date === today);
           body = '<div class="grid2 finance-today"><div class="stack">'
             + card('Quick spend', '<label class="amount">RM <input aria-label="Spending amount" id="moneyAmount" type="number" min="0.01" max="999999999" step="0.01" placeholder="0.00" inputmode="decimal" required></label>' + paymentField(i.a) + '<div class="cats">'
-              + SPEND.map(k => `<button type="button" onclick="Money.spend('${k}')">${badge(k)}${k}</button>`).join('') + '</div>', `<small>Spent today · ${rm(sum(spentToday))}</small>`)
+              + QUICK_SPEND.map(k => `<button type="button" onclick="Money.spend('${k}')">${badge(k)}${k}</button>`).join('') + '</div>', `<small>Spent today · ${rm(sum(spentToday))}</small>`)
             + card('Today’s activity', logRows(i.logs.filter(x => x.date === today)), showGrab ? btn(grabShift(today) ? 'Edit earnings' : '+ Grab earnings', "entry('Grab')") : '')
             + '</div><div class="stack">'
             + card(icon('wallet') + 'Money situation', balancePanel, btn('Edit balances', 'editToday()', 'link'))
@@ -2538,7 +2540,7 @@ function showReasonInput() {
         if (tab === 'Month') {
           const old = moneySituation.gxbank || moneySituation.cash;
           const totalSpent = sum(i.spent);
-          const categories = SPEND.map(k => {
+          const categories = SPEND.filter(k => QUICK_SPEND.includes(k) || i.spent.some(x => x.k === k)).map(k => {
             const v = sum(i.spent.filter(x => x.k === k));
             return `<div class="category-row">${badge(k)}<div class="grow">${row(k, `<b>${rm(v)}</b>`)}${bar(v / (totalSpent || 1))}</div></div>`;
           }).join('');
@@ -3140,6 +3142,8 @@ function toggleNoteCheckbox(noteId, checkboxEl) {
     // SCREENS
     // ===================================================================
     const ICONS = {
+      ASB:'M3 21h18M5 18h14M6 15v-5m6 5v-5m6 5v-5M2 7l10-5 10 5H2Z',
+      'Cash Box':'M3 6h18v14H3zM8 6V3h8v3M3 11h7m4 0h7M10 10h4v4h-4z',
       rider:'M1 7h6v6H1zM3 10h2M16 5a3 3 0 1 0-6 0h6Zm-5 0a2.3 2.3 0 0 0 4.6 0M12 8l-3 5 4 1v4M11 9l3 2h4M17 9h2l2 6M2 15h6l2 3h6l3-6M8 19a3 3 0 1 1-6 0 3 3 0 1 1 6 0M23 19a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
       home:'M3 10L12 3l9 7v11h-6v-7H9v7H3Z', bell:'M6 17V10a6 6 0 0 1 12 0v7l2 2H4ZM10 22h4', panel:'M3 4h18v16H3ZM9 4v16', palette:'M12 3a9 9 0 1 0 0 18c2 0 2-1.500 1.500-2.500-1-2 0-3.500 2-3.500H18a3 3 0 0 0 3-3c0-5-4-9-9-9ZM7.500 12h.1M10 7.500h.1M15 7.500h.1', calendar:'M3 5h18v16H3ZM7 3v4m10-4v4M3 10h18', Debts:'M2 5h20v14H2ZM2 10h20M6 15h4', Savings:'M21 12a9 9 0 1 1-9-9M17 12a5 5 0 1 1-5-5m0 5 9-9m-4 0v4h4V3',
       Food:'M4 3v6q3 4 6 0V3M7 3v18M19 21V3q-6 3-5 11h5', Petrol:'M3 21V4h11v17M2 21h14M3 11h11m0 3q4-2 4 3t3 0V8l-4-4m2 2v4h2', Shopping:'M4 7h16l1 14H3ZM9 9V5a3 3 0 0 1 6 0v4', Bike:'M9 16a4 4 0 1 1-8 0 4 4 0 1 1 8 0m14 0a4 4 0 1 1-8 0 4 4 0 1 1 8 0M5 16l4-7h7l-5 7-4-10H5m14 10L15 4h-3', Family:'M12 21 3 12C-2 5 7 0 12 6 17 0 26 5 21 12Z', Other:'M5 12h.1m6.9 0h.1m6.9 0h.1',
@@ -3147,7 +3151,7 @@ function toggleNoteCheckbox(noteId, checkboxEl) {
       tasks:'M3 6l2 2 3-4M3 13l2 2 3-4M3 20l2 2 3-4M12 6h9M12 13h9M12 20h9', note:'M5 3h10l4 4v14H5ZM14 3v5h5M9 12h6m-6 4h6', habit:'M12 21v-9M12 14Q4 14 4 6q8 0 8 8Q12 5 21 4q0 9-9 9', star:'M12 3l2.8 5.8 6.2.9-4.5 4.4 1.1 6.3L12 17.4l-5.6 3 1.1-6.3L3 9.7l6.2-.9Z', check:'M5 13l4 4L19 7', link:'M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1', chat:'M4 4h16v12H10l-5 4v-4H4Z', trash:'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7', pin:'M9 3h6l-1 6 4 4H6l4-4ZM12 13v8', copy:'M9 9h12v12H9ZM5 15H3V3h12v2', left:'M15 5l-7 7 7 7', right:'M9 5l7 7-7 7', up:'M5 15l7-7 7 7', down:'M5 9l7 7 7-7', folder:'M3 5h7l2 3h9v12H3Z', repeat:'M17 2l4 4-4 4M21 6H7a4 4 0 0 0-4 4v1M7 22l-4-4 4-4M3 18h14a4 4 0 0 0 4-4v-1', gym:'M4 8v8M7 6v12M17 6v12M20 8v8M7 12h10', rest:'M20 14A8 8 0 1 1 10 4a7 7 0 0 0 10 10Z', open:'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6', undo:'M4 10h10a5 5 0 0 1 0 10H9M4 10l5-5M4 10l5 5'
     };
     const icon = k => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${k === 'Other' ? 4 : k === 'rider' ? 1.55 : 1.8}" stroke-linejoin="round" stroke-linecap="round"><path d="${ICONS[k]}"/></svg>`;
-    const TINT = { Food:'orange', Petrol:'blue', Shopping:'purple', Bike:'teal', Family:'pink', Other:'grey', tasks:'blue', note:'purple', gym:'teal', rest:'pink' };
+    const TINT = { Food:'orange', Petrol:'blue', Shopping:'purple', ASB:'teal', 'Cash Box':'pink', Bike:'teal', Family:'pink', Other:'grey', tasks:'blue', note:'purple', gym:'teal', rest:'pink' };
     const badge = (k, tint = TINT[k]) => `<span class="badge ${tint ? 'b-' + tint : ''}">${icon(k)}</span>`;
     const row = (a, b = '') => `<div class="row">${a}${b}</div>`;
     const card = (title, body, action = '') => `<section class="card">${row('<h2>' + title + '</h2>', action)}${body}</section>`;
