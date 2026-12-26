@@ -4,3 +4,4 @@ Tasks, notes, tracker, goals, habits and finance in one page, with optional Goog
 
 - `index.html`: the whole app
 - `firestore.rules`: database rules; each account can open only its own records
+- `sw.js`: lets phones show the daily reminder; it stores nothing
