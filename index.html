@@ -245,11 +245,17 @@ dialog.modal { inset:0; margin:auto; } dialog.modal[open] { display:block; } dia
 /* Goals and habits */
 .cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr)); gap:18px; align-items:start; }
 .goal h2 { margin:10px 0 0; } .goal .subs { border:0; padding:0; }
-.week { display:flex; gap:7px; } .week span { width:30px; height:30px; border-radius:50%; display:grid; place-items:center; font-size:12px; font-weight:700; background:var(--track); color:var(--muted); }
+.week { display:flex; gap:7px; } .week span { flex:0 1 30px; aspect-ratio:1; min-width:0; border-radius:50%; display:grid; place-items:center; font-size:12px; font-weight:700; background:var(--track); color:var(--muted); }
 .week span.on { background:var(--bar); color:#fff; } .week span.now { box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--bar); }
 [data-theme="light"] .check.on, [data-theme="light"] .week span.on { background:#12805f; border-color:#12805f; }
 
 /* Home */
+/* Home: tasks and bills side by side, then three small cards, then notes; cards in a row share one height */
+.home { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:20px; margin:20px 0; }
+.home > .card { grid-column:span 2; } .home > .card:nth-child(-n+2) { grid-column:span 3; } .home > .card:last-child { grid-column:1 / -1; }
+.home.no-money > .card:first-child { grid-column:1 / -1; } .home.no-money > .card:nth-child(2) { grid-column:span 2; }
+.home > .card > .row:first-child { min-height:40px; } .home > .card > .row:not(:first-child) { flex-wrap:wrap; gap:2px 12px; } .home > .card > .row > .grow { flex:1 1 auto; }
+.notify { display:inline-flex; align-items:center; gap:7px; margin-left:8px; } .notify svg { width:17px; height:17px; }
 .quick { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:12px; margin-top:20px; }
 .quick button { background:var(--surface); border:1px solid var(--line); border-radius:16px; padding:12px 14px; display:flex; align-items:center; gap:12px; font-size:15px; font-weight:600; text-align:left; } .quick button:hover { border-color:var(--bar); }
 .group { font-size:13px; font-weight:600; color:var(--muted); margin:18px 0 2px; } .row + .group { margin-top:0; } .group + .item, #homeApp .bar + .item { border-top:0; }
@@ -293,7 +299,7 @@ dialog.modal { inset:0; margin:auto; } dialog.modal[open] { display:block; } dia
   .topbar .buttons { flex-direction:column; gap:3px; } #syncButton { flex:none; width:100%; font-size:12px; padding:8px 2px; white-space:normal; }
   .tool { flex:none; width:100%; height:auto; padding:8px 2px; flex-direction:column; gap:3px; font-size:12px; }
 }
-@media (max-width:980px) { .grid2, .with-side, .notes { grid-template-columns:minmax(0,1fr); } .scene { width:58%; } main { padding-inline:16px; } .note-list { max-height:230px; } .pad { min-height:calc(100dvh - 60px); } .side-lists .lists { display:flex; flex-wrap:wrap; } .lists button.list { width:auto; } #customLists { display:contents; } }
+@media (max-width:980px) { .home > .card.card.card { grid-column:1 / -1; } .grid2, .with-side, .notes { grid-template-columns:minmax(0,1fr); } .scene { width:58%; } main { padding-inline:16px; } .note-list { max-height:230px; } .pad { min-height:calc(100dvh - 60px); } .side-lists .lists { display:flex; flex-wrap:wrap; } .lists button.list { width:auto; } #customLists { display:contents; } }
 @media (max-width:720px) {
   .topbar > div { height:62px; padding-inline:16px; } .brand { font-size:19px; gap:8px; } .brand svg { width:33px; height:33px; } .topbar .buttons { gap:3px; } #syncButton { font-size:13px; padding:8px 10px; margin-right:3px; }
   .count-dot { position:absolute; top:2px; left:calc(50% + 5px); min-width:17px; height:17px; line-height:17px; font-size:10px; padding:0 4px; }
@@ -307,7 +313,7 @@ dialog.modal { inset:0; margin:auto; } dialog.modal[open] { display:block; } dia
   .hero, .card { padding:18px; border-radius:16px; } .task { padding:14px; }
   .scene { height:79%; width:70%; bottom:auto; top:0; -webkit-mask-image:linear-gradient(black 55%,transparent); mask-image:linear-gradient(black 55%,transparent); }
   .big { font-size:33px; letter-spacing:-1.1px; } .metrics { gap:9px; } .metrics small { font-size:12px; } .metrics b { font-size:14px; } .metrics div + div { padding-left:9px; }
-  .grid2, .stack, .with-side, .notes { gap:14px; } .grid2 { margin:14px 0; }
+  .grid2, .stack, .with-side, .notes, .home { gap:14px; } .grid2, .home { margin:14px 0; }
   .item { gap:9px; } .card > .row { flex-wrap:wrap; gap:7px; } .num { font-size:22px; } .cats { gap:7px; }
   #moneyApp .item { flex-wrap:wrap; } #moneyApp .item .grow { min-width:80px; }
   .toasts { bottom:92px; } .segments { display:flex; } .segments button { flex:1; padding:8px 4px; font-size:13px; }
@@ -1903,6 +1909,7 @@ function showGrabInput() {
       const need = ok => { if (!ok) throw Error('Invalid money record'); };
       need(o && money(o.goal) && o.goal && money(o.base) && money(o.grab) && isDate(o.end) && o.months && typeof o.months === 'object' && !Array.isArray(o.months));
       for (const [k, v] of Object.entries(o.months)) need(/^\d{4}-\d\d$/.test(k) && v && Object.values(v).every(money));
+      need(o.salaries == null || typeof o.salaries === 'object' && !Array.isArray(o.salaries) && Object.entries(o.salaries).every(([k, v]) => /^\d{4}-\d\d$/.test(k) && money(v))); // fixed salary, by the month it starts
       for (const group of [o.logs, o.debts, o.bills]) {
         need(Array.isArray(group));
         for (const x of group) need(x && isId(x.id) && Number.isSafeInteger(x.v) && (x.name == null || typeof x.name === 'string') && (!x.debt || isId(x.debt)) && (!x.bill || isId(x.bill)));
@@ -1912,6 +1919,17 @@ function showGrabInput() {
       need(o.bills.every(x => +x.day >= 1 && +x.day <= 31 && /^\d{4}-\d\d$/.test(x.start)));
       const { months, bills, debts, logs, goal, end, base, grab, ...rest } = o;
       return { months, bills, debts, logs, goal, end, base, grab, ...rest };
+    }
+    // The fixed salary in month m: the latest one that has started
+    const fixedSalary = (db, m) => { const k = Object.keys(db.salaries || {}).filter(x => x <= m).sort().pop(); return k ? db.salaries[k] : null; };
+    // Salaries carry forward month to month, so after a one-off month the fixed one is written back in (the Pocket site then agrees)
+    function settleSalary(db) {
+      for (const k of Object.keys(db.months).sort()) {
+        const d = new Date(k + '-01T12:00Z');
+        d.setUTCMonth(d.getUTCMonth() + 1);
+        const next = d.toISOString().slice(0, 7), fix = fixedSalary(db, next);
+        if (fix != null && db.months[k].Salary != null && db.months[k].Salary !== fix && db.months[next]?.Salary == null) db.months[next] = { ...db.months[next], Salary: fix };
+      }
     }
     // After two devices' changes are combined, keep the money consistent
     function repairPocket(out, ...sources) {
@@ -1931,6 +1949,7 @@ function showGrabInput() {
         const d = find('debts', x.debt);
         if (d) out.debts.push(d);
       }
+      settleSalary(out);
       return out;
     }
 
@@ -2105,8 +2124,25 @@ function showGrabInput() {
         d.showModal();
       }
       function balances() {
-        const m = month, { a, salary } = monthInfo(m);
-        modal('Monthly balances', ['Salary', 'Cash', 'GX Bank', 'Boost'].map(k => field(k + ' (RM)', k, rmValue(a[k] ?? (k === 'Salary' ? salary : 0)))).join('') + '<small>Salary carries forward. Account balances are snapshots and do not affect your budget.</small>', o => commit(db => { db.months[m] = { ...db.months[m], ...o }; }));
+        const m = month, { a, salary } = monthInfo(m), all = pocket.salaries || {};
+        const fix = fixedSalary(pocket, m) ?? all[Object.keys(all).sort()[0]] ?? null; // a month before the first one still offers it
+        const kind = fix == null ? 'new' : salary === fix || a.Salary == null && !salary ? 'fix' : 'once';
+        const option = (v, text) => `<option value="${v}" ${v === kind ? 'selected' : ''}>${text}</option>`;
+        modal('Salary and balances', `<label>Salary<select name="kind" onchange="Money.otherPlace(this)">${fix == null ? '' : option('fix', rm(fix) + ' · fixed salary')}${option('new', fix == null ? 'Set my fixed salary' : 'Change my fixed salary')}${option('once', 'Different this month only')}</select></label>`
+          + field('Salary amount (RM)', 'Salary', rmValue(salary || fix || 0)).replace('<label>', kind === 'fix' ? '<label hidden>' : '<label>')
+          + ['Cash', 'GX Bank', 'Boost'].map(k => field(k + ' (RM)', k, rmValue(a[k] ?? 0))).join('')
+          + '<small>Your fixed salary is used every month. A change counts from ' + monthName(m) + ' onward. Account balances are snapshots and do not affect your budget.</small>', ({ kind, Salary, ...rest }) => {
+          const v = kind === 'fix' ? fix : Salary;
+          commit(db => {
+            if (kind === 'new' && v) { // later months still on the old amount follow the new one; one-off months stay
+              const old = fixedSalary(db, m), until = Object.keys(db.salaries || {}).filter(k => k > m).sort()[0] || '9999-99';
+              db.salaries = { ...db.salaries, [m]: v };
+              for (const k in db.months) if (k > m && k < until && old != null && db.months[k].Salary === old) db.months[k].Salary = v;
+            }
+            db.months[m] = { ...db.months[m], ...rest, Salary: v };
+            settleSalary(db);
+          });
+        });
       }
       function useOldBalances() {
         const m = month, sen = v => Math.max(0, Math.round(v * 100)), { gxbank, cash } = moneySituation, { salary } = monthInfo(m);
@@ -2127,7 +2163,7 @@ function showGrabInput() {
         if (x.k === 'Savings' && (saved() < x.v || overdrawn(pocket.logs.filter(y => y.id !== id)))) return alert('Undo the later withdrawal or move first.');
         if (confirm('Undo ' + (x.name || x.k) + ' · ' + rm(x.moved || x.v) + '?')) commit(db => { db.logs = db.logs.filter(y => y.id !== id); });
       }
-      // "Where" list for the savings forms; Other… opens a box to type a new place
+      // "Where" list for the savings forms; Other… opens a box to type a new place (the salary list does the same for an amount)
       function placeField(label, key, chosen) {
         const list = allPlaces();
         return `<label>${label}<select name="${key}" required onchange="Money.otherPlace(this)"><option value="" ${chosen ? '' : 'selected'} disabled>Choose a place</option>${list.map(p => `<option value="=${esc(p)}" ${p === chosen ? 'selected' : ''}>${esc(p)}</option>`).join('')}<option value="+">Other…</option></select></label><label hidden>Name of the place<input type="text" name="${key}New" maxlength="30" placeholder="e.g. Tabung Haji" autocomplete="off"></label>`;
@@ -2136,9 +2172,9 @@ function showGrabInput() {
         return `<label>${label}<select name="from" required>${Object.entries(placeTotals()).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([p, v]) => `<option value="=${esc(p)}">${esc(placeName(p))} · ${rm(v)}</option>`).join('')}</select></label>`;
       }
       function otherPlace(select) {
-        const label = select.parentElement.nextElementSibling, input = label.querySelector('input'), on = select.value === '+';
+        const label = select.parentElement.nextElementSibling, input = label.querySelector('input'), on = ['+', 'new', 'once'].includes(select.value);
         label.hidden = !on; input.required = on;
-        if (on) input.focus();
+        if (on) input.select();
       }
       // values start with "=" so that a place can never be mistaken for "Other…"
       function chosenPlace(o, key) {
@@ -2156,10 +2192,10 @@ function showGrabInput() {
       }
       function takeOut() {
         if (saved() <= 0) return alert('There are no savings to take out yet.');
-        modal('Take out', amount() + fromField('From'), o => {
-          const place = o.from.slice(1);
+        modal('Take out', amount() + fromField('From') + '<label>Reason (optional)<input type="text" name="why" maxlength="60" placeholder="e.g. Car repair" autocomplete="off"></label>', o => {
+          const place = o.from.slice(1), why = o.why.trim().replace(/\s+/g, ' ');
           if (o.v > saved() || o.v > (placeTotals()[place] || 0)) return alert('That is more than you have there.');
-          add('Savings', -o.v, place ? { place, name: 'Withdrawal · ' + place } : { name: 'Withdrawal' });
+          add('Savings', -o.v, { ...(place && { place }), name: ['Withdrawal', place, why].filter(Boolean).join(' · ') });
         });
       }
       // One entry of RM 0, so the total stays right on the Pocket site too
@@ -2721,18 +2757,16 @@ function toggleNoteCheckbox(noteId, checkboxEl) {
       const more = n => n > 0 ? `<button type="button" class="btn link" onclick="navigateTo('tasks')">+ ${n} more</button>` : '';
 
       const taskRow = t => { const late = t.dueDate && t.dueDate < today, now = t.dueDate === today; return `<div class="item">${checkBtn(false, `toggleTaskStatus('${t.id}')`, 'Complete ' + t.task)}<button type="button" class="grow" onclick="openEditTaskModal('${t.id}')"><b>${escapeHtml(t.task)}</b><small>${escapeHtml(t.category)}${t.recurring !== 'None' ? ' · ' + t.recurring : ''}</small></button>${t.dueDate ? `<span class="pill ${late ? 'late' : now ? 'b-orange' : ''}">${late ? 'Late · ' + niceDate(t.dueDate) : now ? 'Today' : t.dueDate === tomorrow ? 'Tomorrow' : niceDate(t.dueDate)}</span>` : ''}</div>`; };
-      const billRow = b => `<div class="item">${badge('bill', b.days < 0 ? 'pink' : 'orange')}<div class="grow"><b>${escapeHtml(b.name)}</b><small class="${Money.billTone(b)}">${Money.billWhen(b)}</small></div><b>${Money.rm(b.v)}</b>${Money.payBtn(b)}</div>`;
+      const billRow = b => `<div class="item ${b.paid ? 'done' : ''}"><div class="grow"><b>${escapeHtml(b.name)}</b><small class="${Money.billTone(b)}">${Money.billWhen(b)}</small></div><span>${Money.rm(b.v)}</span>${Money.payBtn(b)}</div>`;
       const group = (title, rows, extra = '') => rows.length ? `<h3 class="group">${title}</h3>${rows.join('')}${extra}` : '';
-      const attention = group('Tasks due', r.due.slice(0, 5).map(taskRow), more(r.due.length - 5)) + group('Bills to pay', r.bills.map(billRow));
-      const reminderCard = card(icon('bell') + 'Reminders', (attention || `<div class="empty">${badge('check', 'teal')}<span>Nothing is due in the next few days.</span></div>`)
-        + group('Other open tasks', r.other.slice(0, 3).map(taskRow), more(r.other.length - 3)),
-        `<button type="button" class="btn ${notifyOn() ? 'link' : 'soft'}" aria-pressed="${notifyOn()}" onclick="toggleNotify()">${notifyOn() ? 'Notifications on' : 'Notify me'}</button>`);
+      const tasksCard = card(icon('tasks') + 'Tasks', (group('Due soon', r.due.slice(0, 5).map(taskRow), more(r.due.length - 5)) || `<div class="empty">${badge('check', 'teal')}<span>${r.open.length ? 'Nothing is due in the next few days.' : 'No open tasks.'}</span></div>`)
+        + group('Other open tasks', r.other.slice(0, 3).map(taskRow), more(r.other.length - 3)), goTo('View', 'tasks'));
 
-      const rep = Money.repeating(), paid = rep.filter(b => b.paid);
-      const billsCard = card(icon('repeat') + 'Recurring bills', rep.length
-        ? row(`<b>${paid.length} of ${rep.length} paid</b>`, `<small>${Money.rm(rep.reduce((t, b) => t + b.v, 0))} a month</small>`) + bar(paid.length / rep.length)
-          + rep.map(b => `<div class="item ${b.paid ? 'done' : ''}"><div class="grow"><b>${escapeHtml(b.name)}</b><small class="${Money.billTone(b)}">${Money.billWhen(b)}</small></div><span>${Money.rm(b.v)}</span>${Money.payBtn(b)}</div>`).join('')
-        : empty('bill', 'Add rent, loans or subscriptions to be reminded each month.'), '<button type="button" class="btn link" onclick="Money.open(\'Month\'); Money.bill()">+ Add bill</button>');
+      // every bill once: the ones to pay now, then the rest of this month, then the paid ones
+      const rep = Money.repeating(), paid = rep.filter(b => b.paid), later = rep.filter(b => !b.paid && !r.bills.some(x => x.id === b.id && x.m === b.m));
+      const billRows = [...r.bills, ...later, ...paid];
+      const billsCard = card(icon('bill') + 'Bills', (rep.length ? row(`<b>Monthly bills: ${paid.length} of ${rep.length} paid</b>`, `<small>${Money.rm(rep.reduce((t, b) => t + b.v, 0))} a month</small>`) + bar(paid.length / rep.length) : '')
+        + (billRows.map(billRow).join('') || empty('bill', 'Add rent, loans or subscriptions to be reminded each month.')), '<button type="button" class="btn link" onclick="Money.open(\'Month\'); Money.bill()">+ Add bill</button>');
       const habitsCard = card(icon('habit') + 'Habits today', (habitList.length ? `<div class="chips">${habitList.map((h, i) => `<button type="button" class="chip ${log[h] ? 'on' : ''}" aria-pressed="${Boolean(log[h])}" onclick="toggleDailyHabit(habitList[${i}], ${!log[h]})">${icon('check')}${escapeHtml(h)}</button>`).join('')}</div>` : empty('habit', 'No habits yet.')), goTo('View', 'habits'));
       const trackerCard = card(icon('calendar') + 'Tracker', `<div class="week">${week.map(d => { const i = dayInfo(d), on = i.gym || i.grab; return `<span class="${on ? 'on' : ''} ${d === today ? 'now' : ''}" title="${niceDate(d)}: ${i.gym ? 'Workout' : i.grab ? 'Grab' : i.rest ? 'Rest' : 'Not logged'}">${'SMTWTFS'[new Date(d + 'T12:00').getDay()]}</span>`; }).join('')}</div><small class="gap">Last 7 days</small>`, goTo('View', 'gym'));
       const goalsCard = card(icon('Savings') + 'Goals', (settings.showFinance ? row('<b class="grow">Savings</b>', `<small>${Money.rm(Money.saved())} of ${Money.rm(pocket.goal)}</small>`) + bar(Money.saved() / pocket.goal) : '')
@@ -2741,11 +2775,11 @@ function toggleNoteCheckbox(noteId, checkboxEl) {
       const notesCard = card(icon('note') + 'Notes', recent.length ? `<div class="memos">${recent.map(n => `<button type="button" class="memo" onclick="openNote('${n.id}')"><b>${n.isPinned ? icon('pin') : ''}${escapeHtml(n.title || 'Untitled Note')}</b><span>${plain(n.content) || 'Empty note'}</span></button>`).join('')}</div>` : empty('note', 'No notes yet.'), goTo('All notes', 'notes'));
       const quick = (name, tint, text, action) => `<button type="button" onclick="${action}">${badge(name, tint)}${text}</button>`;
 
-      root.innerHTML = `<div class="heading"><h1>Good ${hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening'}${name}</h1><span class="muted">${icon('calendar')}${new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</span></div>`
+      root.innerHTML = `<div class="heading"><h1>Good ${hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening'}${name}</h1><div class="buttons"><span class="muted">${icon('calendar')}${new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</span><button type="button" class="btn ${notifyOn() ? 'link' : 'soft'} notify" aria-pressed="${notifyOn()}" onclick="toggleNotify()">${icon('bell')}${notifyOn() ? 'Notifications on' : 'Notify me'}</button></div></div>`
         + hero(dueText(r) ? 'Needs attention' : 'Today', dueText(r) || (r.open.length ? 'Nothing due' : 'All clear'),
           metric('Open tasks', r.open.length) + metric('Habits', habitsDone + ' of ' + habitList.length) + (settings.showFinance ? metric('Bills to pay', Money.rm(unpaid)) + metric('Left this month', Money.rm(m.left)) : ''))
         + '<div class="quick">' + quick('tasks', 'blue', 'Add task', 'quickTask()') + quick('note', 'purple', 'New note', 'quickNote()') + (settings.showFinance ? quick('wallet', 'orange', 'Add spending', 'quickSpend()') : '') + quick('gym', 'teal', 'Log today', 'openTodayModal()') + '</div>'
-        + `<div class="grid2"><div class="stack">${reminderCard}${notesCard}</div><div class="stack">${settings.showFinance ? billsCard : ''}${habitsCard}${trackerCard}${goalsCard}</div></div>`;
+        + `<div class="home ${settings.showFinance ? '' : 'no-money'}">${tasksCard}${settings.showFinance ? billsCard : ''}${habitsCard}${trackerCard}${goalsCard}${notesCard}</div>`;
     }
 
     // --- Tasks ---
