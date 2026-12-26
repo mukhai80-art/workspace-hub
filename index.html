@@ -159,7 +159,30 @@ form { display:grid; gap:14px; }
 .amount { display:flex; align-items:center; gap:12px; background:var(--field); border:1px solid var(--field-line); border-radius:10px; padding:10px 17px; font-size:20px; font-weight:600; color:var(--muted); margin:4px 0 16px; }
 .amount input { border:0; background:none; padding:0; color:var(--text); font-size:27px; font-weight:600; outline:0; width:100%; min-width:0; }
 .amount:focus-within { outline:2px solid var(--bar); }
-.amount + label { display:grid; gap:6px; margin:12px 0; }
+.amount + label { margin:12px 0 18px; }
+.pay-picker { position:relative; display:block; min-width:0; color:var(--accent); }
+.pay-picker > svg { position:absolute; left:15px; top:50%; transform:translateY(-50%); pointer-events:none; }
+.pay-picker::after { content:""; position:absolute; right:18px; top:42%; width:7px; height:7px; border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(45deg); pointer-events:none; }
+.pay-picker select.input { appearance:none; padding:12px 38px 12px 45px; min-height:48px; cursor:pointer; text-overflow:ellipsis; }
+.pay-picker select:invalid { color:var(--muted); }
+.pay-picker select:hover { border-color:var(--accent); }
+.pay-picker option { color:var(--text); background:var(--surface); }
+@supports (appearance:base-select) {
+  .pay-picker select.input, .pay-picker select::picker(select) { appearance:base-select; }
+  .pay-picker select::picker-icon, .pay-picker option:disabled { display:none; }
+  .pay-picker select::picker(select) { margin-block:5px; padding:5px; border:1px solid var(--line); border-radius:14px; background:var(--surface); box-shadow:0 8px 26px #0002; }
+  .pay-picker option { padding:11px; border-radius:9px; font-size:16px; }
+  .pay-picker option:hover, .pay-picker option:focus { background:var(--hover); }
+  .pay-picker option:checked { background:var(--soft); color:var(--soft-text); }
+}
+.grid2.finance-today { margin-top:0; }
+.today-balances .row { padding:6px 0; font-variant-numeric:tabular-nums; }
+.today-balances .row + .row { border-top:1px solid var(--line2); }
+.available { margin-top:10px; padding:12px 14px; background:var(--soft); color:var(--soft-text); border-radius:10px; }
+@media (max-width:980px) {
+  .finance-today > .stack { display:contents; }
+  .finance-today > .stack:first-child > :last-child { order:1; }
+}
 .cats { display:grid; grid-template-columns:repeat(3,1fr); gap:11px; }
 .cats button { border:1px solid var(--line); border-radius:14px; display:flex; flex-direction:column; align-items:center; padding:13px 3px; gap:7px; font-size:14px; font-weight:600; }
 .cats button:hover { background:var(--hover); }
@@ -2066,7 +2089,7 @@ function showGrabInput() {
       }
       function paymentField(a) {
         const options = accountKeys.map(k => `<option value="${k}">${accounts[k]} · ${rm(a[k])}</option>`).join('');
-        return `<label>Pay from<select name="paidFrom" required><option value="" disabled selected>Choose an account</option>${options}<option value="none">Don’t deduct from an account</option></select></label>`;
+        return `<label>Pay from<span class="pay-picker">${icon('wallet')}<select class="input" name="paidFrom" required><option value="" disabled selected>Choose an account</option>${options}<option value="none">Don’t deduct from an account</option></select></span></label>`;
       }
       function charge(k, v, source, extra = {}) {
         if (source === 'none') return add(k, v, extra);
@@ -2097,15 +2120,15 @@ function showGrabInput() {
           let due = i.bs.filter(b => !b.paid);
           if (!due.length) due = bills(shift(m, 1)).filter(b => !b.paid);
           const urgent = due.filter(b => b.days <= 3), spentToday = i.spent.filter(x => x.date === today);
-          body = summary + '<div class="grid2">'
+          body = '<div class="grid2 finance-today"><div class="stack">'
             + card('Quick spend', '<label class="amount">RM <input aria-label="Spending amount" id="moneyAmount" type="number" min="0.01" max="999999999" step="0.01" placeholder="0.00" inputmode="decimal" required></label>' + paymentField(i.a) + '<div class="cats">'
-              + SPEND.map(k => `<button type="button" onclick="Money.spend('${k}')">${badge(k)}${k}</button>`).join('') + '</div>', `<small>Today · ${rm(sum(spentToday))}</small>`)
-            + '<div class="stack">'
-            + card('Money situation', balanceRows + '<hr>' + row('<b>Total available</b>', `<b>${rm(held)}</b>`), btn('Edit balances', 'editToday()'))
+              + SPEND.map(k => `<button type="button" onclick="Money.spend('${k}')">${badge(k)}${k}</button>`).join('') + '</div>', `<small>Spent today · ${rm(sum(spentToday))}</small>`)
+            + card('Today’s activity', logRows(i.logs.filter(x => x.date === today)), showGrab ? btn('+ Grab earnings', "entry('Grab')") : '')
+            + '</div><div class="stack">'
+            + card(icon('wallet') + 'Money situation', `<div class="today-balances">${balanceRows}</div><div class="available row"><b>Total available</b><b>${rm(held)}</b></div>`, btn('Edit balances', 'editToday()', 'link'))
             + card(icon('bill') + 'Upcoming bills', due.length ? (urgent.length ? urgent : due.slice(0, 1)).map(billRow).join('') : empty('calendar', i.bs.length ? 'All bills paid this month.' : 'No bills scheduled.'), btn('+ Add bill', 'bill()', 'link'))
             + card(icon('Savings') + 'Savings goal', goalBar + `<small class="gap">Target · ${fmt(pocket.end)}</small>`, btn('View goal', "go('Savings')", 'link'))
-            + '</div></div>'
-            + card('Today’s activity', logRows(i.logs.filter(x => x.date === today)), showGrab ? btn('+ Grab earnings', "entry('Grab')") : '');
+            + '</div></div>';
         }
         if (tab === 'Month') {
           const old = moneySituation.gxbank || moneySituation.cash;
