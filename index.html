@@ -125,6 +125,7 @@ small.warn { color:var(--warn); background:var(--warn-bg); width:fit-content; pa
 button.grow { text-align:left; }
 .item.done .grow b { text-decoration:line-through; color:var(--muted); font-weight:500; }
 .empty { display:flex; align-items:center; gap:13px; color:var(--muted); font-size:15px; padding:6px 0; }
+.due-hint { background:var(--soft); color:var(--soft-text); border-radius:12px; padding:10px 12px; font-size:14px; font-weight:600; margin:0; }
 .note-box { background:var(--warn-bg); color:var(--warn); border-radius:12px; padding:10px 12px; font-size:14px; margin-top:12px; }
 .segments { display:inline-flex; gap:3px; background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:4px; margin-bottom:18px; max-width:100%; }
 .segments button { font-size:14px; font-weight:600; color:var(--muted); padding:8px 16px; border-radius:10px; }
@@ -1031,7 +1032,7 @@ dialog.modal { inset:0; margin:auto; } dialog.modal[open] { display:block; } dia
       activeTaskList = val;
       closeNewListModal();
       renderTasks();
-      showToast('List "'+ val +'" created!');
+      showToast('List "' + val + '" created!');
     }
 
     // ===================================================================
@@ -1985,11 +1986,15 @@ function showGrabInput() {
       }
       const allPlaces = () => [...new Set([...PLACES, ...Object.keys(placeTotals()).filter(Boolean)])];
 
+      // The date a pay day falls on in month m; the 31st becomes the last day of a shorter month
+      const dueDate = (m, day) => m + '-' + String(Math.min(day, new Date(Date.parse(shift(m, 1) + '-01') - 86400000).getUTCDate())).padStart(2, '0');
+      const ordinal = n => n + (n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th');
+      const daysTo = date => (Date.parse(date) - Date.parse(klDate())) / 86400000;
+
       function bills(m) {
-        const last = new Date(Date.parse(shift(m, 1) + '-01') - 86400000).getUTCDate();
         return pocket.bills.filter(b => b.start <= m && (!b.end || m <= b.end)).map(b => {
           const paid = pocket.logs.find(x => x.bill === b.id && x.month === m), debt = pocket.debts.find(d => d.id === b.debt);
-          const due = m + '-' + String(Math.min(b.day, last)).padStart(2, '0');
+          const due = dueDate(m, b.day);
           return { ...b, m, paid, due, days: (Date.parse(due) - Date.parse(today)) / 86400000, v: paid ? paid.v : debt ? Math.min(b.v, remaining(debt)) : b.v };
         }).filter(b => b.v > 0).sort((a, b) => a.days - b.days);
       }
@@ -2032,6 +2037,12 @@ function showGrabInput() {
       function repeating() {
         today = klDate();
         return bills(today.slice(0, 7)).filter(b => !b.end);
+      }
+      // bills added this month whose first payment is next month
+      function startingSoon() {
+        today = klDate();
+        const next = shift(today.slice(0, 7), 1);
+        return bills(next).filter(b => b.start === next && !b.paid);
       }
       function billRow(b) {
         const cls = billTone(b), when = billWhen(b);
@@ -2148,14 +2159,14 @@ function showGrabInput() {
         const m = month, sen = v => Math.max(0, Math.round(v * 100)), { gxbank, cash } = moneySituation, { salary } = monthInfo(m);
         if (!commit(db => { db.months[m] = { Salary: salary, ...db.months[m], Cash: sen(cash), 'GX Bank': sen(gxbank) }; })) return;
         moneySituation = { gxbank: 0, cash: 0, lastUpdated: '' };
-        saveSection('finance'); render(); showToast('Balances copied to' + monthName(m));
+        saveSection('finance'); render(); showToast('Balances copied to ' + monthName(m));
       }
       function spend(k) {
         const el = $('#moneyAmount');
         if (!el.reportValidity()) return;
         const v = Math.round(el.value * 100);
         el.value = '';
-        if (add(k, v)) showToast(k + '·' + rm(v) + ' saved');
+        if (add(k, v)) showToast(k + ' · ' + rm(v) + ' saved');
       }
       function removeLog(id) {
         const x = pocket.logs.find(y => y.id === id);
@@ -2187,7 +2198,7 @@ function showGrabInput() {
         modal('Add savings', amount() + placeField('Where are you saving it?', 'place', last && last.place), o => {
           const place = chosenPlace(o, 'place');
           if (!place) return alert('Type the name of the place.');
-          if (add('Savings', o.v, { place, name: 'Savings · ' + place })) showToast(rm(o.v) + 'saved in' + place);
+          if (add('Savings', o.v, { place, name: 'Savings · ' + place })) showToast(rm(o.v) + ' saved in ' + place);
         });
       }
       function takeOut() {
@@ -2245,18 +2256,37 @@ function showGrabInput() {
         const b = bills(m).find(x => x.id === id);
         if (b && !b.paid) add('Bill', b.v, { name: b.name, bill: id, month: m, debt: b.debt });
       }
+      // Fills in the due date as soon as a pay day is picked
+      function billDue(form, m) {
+        const day = +form.day.value, first = form.first, box = form.querySelector('.due-hint');
+        if (!day) return;
+        if (first && first.dataset.day !== form.day.value) { // a day that has already passed this month starts next month
+          first.dataset.day = form.day.value;
+          const now = klDate().slice(0, 7), start = m === now && dueDate(m, day) < klDate() ? shift(m, 1) : m;
+          first.innerHTML = [m, shift(m, 1)].map(x => `<option value="${x}" ${x === start ? 'selected' : ''}>${fmt(dueDate(x, day))}${dueDate(x, day) < klDate() ? ' (late, not paid yet)' : ''}</option>`).join('');
+          first.parentElement.hidden = false;
+        }
+        const due = dueDate(first ? first.value : m, day), n = daysTo(due);
+        box.hidden = false;
+        box.textContent = 'Due ' + fmt(due, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + (n < 0 ? ' (late)' : n === 0 ? ' (today)' : n === 1 ? ' (tomorrow)' : ' (in ' + n + ' days)')
+          + (form.repeat.value === 'no' ? '.' : ', then every month on the ' + ordinal(day) + (day > 28 ? ', or the last day of a shorter month.' : '.'));
+      }
       function bill(id) {
         const b = pocket.bills.find(x => x.id === id) || {}, m = tab === 'Month' ? month : klDate().slice(0, 7);
         const paidLater = () => id && pocket.logs.some(x => x.bill === id && x.month >= m);
         const blocked = 'Undo payments for this and later months before editing.';
         if (paidLater()) return alert(blocked);
-        modal(id ? 'Edit bill' : 'Add bill', field('Bill name', 'name', b.name || '', 'text maxlength=60') + amount(b.v) + field('Due day', 'day', b.day || 1, 'number min=1 max=31 step=1')
-          + `<label>Repeats<select name="repeat"><option value="yes">Monthly</option><option value="no" ${b.end ? 'selected' : ''}>Once</option></select></label><label>Paying this goes toward a debt<select name="debt"><option value="">None</option>`
+        modal(id ? 'Edit bill' : 'Add bill', field('Bill name', 'name', b.name || '', 'text maxlength=60') + amount(b.v) + `<label>Pay on which day of the month?<select name="day" required onchange="Money.billDue(this.form,'${m}')"><option value="" disabled ${b.day ? '' : 'selected'}>Choose a day</option>${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${+b.day === i + 1 ? 'selected' : ''}>${ordinal(i + 1)}</option>`).join('')}</select></label>`
+          + (id ? '' : `<label hidden>First payment<select name="first" onchange="Money.billDue(this.form,'${m}')"></select></label>`) + '<p class="due-hint" role="status" hidden></p>'
+          + `<label>Repeats<select name="repeat" onchange="Money.billDue(this.form,'${m}')"><option value="yes">Monthly</option><option value="no" ${b.end ? 'selected' : ''}>Once</option></select></label><label>Paying this goes toward a debt<select name="debt"><option value="">None</option>`
           + pocket.debts.filter(d => remaining(d) > 0 || d.id === b.debt).map(d => `<option value="${d.id}" ${d.id === b.debt ? 'selected' : ''}>${esc(d.name)}</option>`).join('')
-          + `</select></label><small>Changes apply from ${monthName(m)} onward.</small>`, o => {
+          + '</select></label>' + (id ? `<small>Changes apply from ${monthName(m)} onward.</small>` : ''), ({ first, ...o }) => {
           if (paidLater()) return alert(blocked);
-          commit(db => { if (id) endBill(db, id, m); db.bills.push({ ...o, id: crypto.randomUUID(), start: m, end: o.repeat === 'no' ? m : '' }); });
+          const start = first || m;
+          if (tab === 'Month') month = start; // show the month it was added to
+          if (commit(db => { if (id) endBill(db, id, m); db.bills.push({ ...o, id: crypto.randomUUID(), start, end: o.repeat === 'no' ? start : '' }); })) showToast(o.name + ' is due ' + fmt(dueDate(start, +o.day)));
         }, 'Save bill', id ? btn('Delete from this month onward', `deleteBill('${id}','${m}')`, 'danger') : '');
+        billDue($('#moneyDlg form'), m);
       }
       function endBill(db, id, m) {
         const b = db.bills.find(x => x.id === id);
@@ -2329,7 +2359,7 @@ function showGrabInput() {
         savePlans(); showToast('Moved to Debts');
       }
 
-      return { render, go, open, move, balances, useOldBalances, spend, removeLog, entry, otherPlace, moveSavings, placeTotals, editGoal, grabGoal, debt, deleteDebt, pay, bill, deleteBill, plan, deletePlan, togglePlan, movePlan, moveDebt, monthInfo, rm, saved, dueBills, repeating, billTone, billWhen, payBtn };
+      return { render, go, open, move, balances, useOldBalances, spend, removeLog, entry, otherPlace, moveSavings, placeTotals, editGoal, grabGoal, debt, deleteDebt, pay, bill, deleteBill, plan, deletePlan, togglePlan, movePlan, moveDebt, monthInfo, rm, saved, dueBills, repeating, startingSoon, billDue, billTone, billWhen, payBtn };
     })();
 
 // ===================================================================
@@ -2764,7 +2794,8 @@ function toggleNoteCheckbox(noteId, checkboxEl) {
 
       // every bill once: the ones to pay now, then the rest of this month, then the paid ones
       const rep = Money.repeating(), paid = rep.filter(b => b.paid), later = rep.filter(b => !b.paid && !r.bills.some(x => x.id === b.id && x.m === b.m));
-      const billRows = [...r.bills, ...later, ...paid];
+      const starting = Money.startingSoon().filter(b => !r.bills.some(x => x.id === b.id && x.m === b.m));
+      const billRows = [...r.bills, ...later, ...starting, ...paid];
       const billsCard = card(icon('bill') + 'Bills', (rep.length ? row(`<b>Monthly bills: ${paid.length} of ${rep.length} paid</b>`, `<small>${Money.rm(rep.reduce((t, b) => t + b.v, 0))} a month</small>`) + bar(paid.length / rep.length) : '')
         + (billRows.map(billRow).join('') || empty('bill', 'Add rent, loans or subscriptions to be reminded each month.')), '<button type="button" class="btn link" onclick="Money.open(\'Month\'); Money.bill()">+ Add bill</button>');
       const habitsCard = card(icon('habit') + 'Habits today', (habitList.length ? `<div class="chips">${habitList.map((h, i) => `<button type="button" class="chip ${log[h] ? 'on' : ''}" aria-pressed="${Boolean(log[h])}" onclick="toggleDailyHabit(habitList[${i}], ${!log[h]})">${icon('check')}${escapeHtml(h)}</button>`).join('')}</div>` : empty('habit', 'No habits yet.')), goTo('View', 'habits'));
