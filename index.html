@@ -221,6 +221,12 @@ dialog.modal { inset:0; margin:auto; } dialog.modal[open] { display:block; } dia
 .paper.preview { display:block; height:auto; border-radius:0; border-width:1px 0 0; } .paper.preview * { line-height:32px; margin-block:0; }
 .paper h1 { font-size:22px; } .paper h2 { font-size:19px; } .paper h3 { font-size:16px; }
 .paper a { color:var(--accent); } .paper code, .paper pre { background:var(--hover); border-radius:6px; padding:2px 5px; } .paper pre { padding:0 8px; overflow:auto; } .paper blockquote { border-left:3px solid var(--bar); padding-left:12px; color:var(--muted); }
+/* on computers both panels reach the bottom of the window and scroll inside */
+@media (min-width:981px) {
+  .notes { height:max(600px,calc(100dvh - 112px)); margin-bottom:-32px; grid-template-rows:minmax(0,1fr); }
+  .notes > .card { min-height:0; } .notes > .card:first-child { display:flex; flex-direction:column; }
+  .note-list { flex:1; min-height:0; max-height:none; } .paper { min-height:0; } .paper.preview { overflow-y:auto; }
+}
 
 /* Tracker */
 .month-days, .month { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:8px; }
@@ -287,7 +293,7 @@ dialog.modal { inset:0; margin:auto; } dialog.modal[open] { display:block; } dia
   .topbar .buttons { flex-direction:column; gap:3px; } #syncButton { flex:none; width:100%; font-size:12px; padding:8px 2px; white-space:normal; }
   .tool { flex:none; width:100%; height:auto; padding:8px 2px; flex-direction:column; gap:3px; font-size:12px; }
 }
-@media (max-width:980px) { .grid2, .with-side, .notes { grid-template-columns:minmax(0,1fr); } .scene { width:58%; } main { padding-inline:16px; } .note-list { max-height:230px; } .side-lists .lists { display:flex; flex-wrap:wrap; } .lists button.list { width:auto; } #customLists { display:contents; } }
+@media (max-width:980px) { .grid2, .with-side, .notes { grid-template-columns:minmax(0,1fr); } .scene { width:58%; } main { padding-inline:16px; } .note-list { max-height:230px; } .pad { min-height:calc(100dvh - 60px); } .side-lists .lists { display:flex; flex-wrap:wrap; } .lists button.list { width:auto; } #customLists { display:contents; } }
 @media (max-width:720px) {
   .topbar > div { height:62px; padding-inline:16px; } .brand { font-size:19px; gap:8px; } .brand svg { width:33px; height:33px; } .topbar .buttons { gap:3px; } #syncButton { font-size:13px; padding:8px 10px; margin-right:3px; }
   .count-dot { position:absolute; top:2px; left:calc(50% + 5px); min-width:17px; height:17px; line-height:17px; font-size:10px; padding:0 4px; }
@@ -305,7 +311,7 @@ dialog.modal { inset:0; margin:auto; } dialog.modal[open] { display:block; } dia
   .item { gap:9px; } .card > .row { flex-wrap:wrap; gap:7px; } .num { font-size:22px; } .cats { gap:7px; }
   #moneyApp .item { flex-wrap:wrap; } #moneyApp .item .grow { min-width:80px; }
   .toasts { bottom:92px; } .segments { display:flex; } .segments button { flex:1; padding:8px 4px; font-size:13px; }
-  .pad .segments { display:inline-flex; } .card.pad { padding:0; min-height:460px; } .paper { min-height:300px; }
+  .pad .segments { display:inline-flex; } .card.pad { padding:0; min-height:calc(100dvh - 160px); } .paper { min-height:300px; }
   .month, .month-days { gap:4px; } .day { min-height:62px; padding:5px 4px; border-radius:10px; gap:3px; } .mark { font-size:10px; line-height:1.15; padding:1px 2px; white-space:normal; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
   .metrics:has(> :nth-child(4)) { display:grid; grid-template-columns:auto auto; justify-content:start; gap:10px 22px; } .metrics:has(> :nth-child(4)) div { border:0; padding:0; }
   .modal { padding:10px; } div.modal > div, dialog.modal { padding:18px; max-height:calc(100dvh - 20px); } .week { gap:5px; }
@@ -1902,6 +1908,7 @@ function showGrabInput() {
         for (const x of group) need(x && isId(x.id) && Number.isSafeInteger(x.v) && (x.name == null || typeof x.name === 'string') && (!x.debt || isId(x.debt)) && (!x.bill || isId(x.bill)));
       }
       need(o.logs.every(x => isDate(x.date) && [...SPEND, 'Grab', 'Savings', 'Bill', 'Debts'].includes(x.k)));
+      need(o.logs.every(x => [x.place, x.from].every(p => p == null || typeof p === 'string') && (x.moved == null || money(x.moved)))); // where savings are kept
       need(o.bills.every(x => +x.day >= 1 && +x.day <= 31 && /^\d{4}-\d\d$/.test(x.start)));
       const { months, bills, debts, logs, goal, end, base, grab, ...rest } = o;
       return { months, bills, debts, logs, goal, end, base, grab, ...rest };
@@ -1939,6 +1946,25 @@ function showGrabInput() {
       const paidOff = (id, db = pocket) => sum(db.logs.filter(x => x.debt === id));
       const remaining = (d, db = pocket) => d.v - paidOff(d.id, db);
       const saved = (db = pocket) => db.base + sum(db.logs.filter(x => x.k === 'Savings'));
+
+      // Where savings are kept: '' means no place was chosen (opening savings, or added on the Pocket site)
+      const PLACES = ['ASB', 'GX Pocket', 'Cash'];
+      const placeName = p => p || 'No place set';
+      function placeTotals(db = pocket) {
+        const t = { '': db.base };
+        for (const x of db.logs) if (x.k === 'Savings') {
+          const to = x.place || '', from = x.from || '';
+          t[to] = (t[to] || 0) + (x.moved || x.v);
+          if (x.moved) t[from] = (t[from] || 0) - x.moved;
+        }
+        return t;
+      }
+      // true if a change would take out more than a place holds
+      function overdrawn(logs) {
+        const was = placeTotals(), now = placeTotals({ ...pocket, logs });
+        return Object.keys({ ...was, ...now }).some(p => (now[p] || 0) < 0 && (now[p] || 0) < (was[p] || 0));
+      }
+      const allPlaces = () => [...new Set([...PLACES, ...Object.keys(placeTotals()).filter(Boolean)])];
 
       function bills(m) {
         const last = new Date(Date.parse(shift(m, 1) + '-01') - 86400000).getUTCDate();
@@ -1994,7 +2020,7 @@ function showGrabInput() {
           + (b.paid ? btn('Undo', `removeLog('${b.paid.id}')`) : btn('Paid', `pay('${b.id}','${b.m}')`))
           + (tab === 'Month' ? iconBtn('edit', 'Edit bill', `bill('${b.id}')`) : '') + '</div>';
       }
-      const logRows = a => a.slice().reverse().map(x => `<div class="item">${logBadge(x.k)}<div class="grow">${esc(x.name || x.k)}<small>${fmt(x.date)}</small></div><b>${rm(x.v)}</b>${iconBtn('close', 'Remove entry', `removeLog('${x.id}')`)}</div>`).join('') || '<p class="muted">No entries yet.</p>';
+      const logRows = a => a.slice().reverse().map(x => `<div class="item">${logBadge(x.k)}<div class="grow">${esc(x.name || x.k)}<small>${fmt(x.date)}</small></div><b>${rm(x.moved || x.v)}</b>${iconBtn('close', 'Remove entry', `removeLog('${x.id}')`)}</div>`).join('') || '<p class="muted">No entries yet.</p>';
 
       function render() {
         const root = $('#moneyApp');
@@ -2044,9 +2070,11 @@ function showGrabInput() {
         }
         if (tab === 'Savings') {
           const n = Math.max(1, (+pocket.end.slice(0, 4) - +m.slice(0, 4)) * 12 + +pocket.end.slice(5, 7) - +m.slice(5)), r = Math.max(0, pocket.goal - s);
-          body = hero('Total saved', rm(s), money2('Remaining', r) + money2('Goal', pocket.goal)) + '<div class="grid2">'
+          const kept = Object.entries(placeTotals()).filter(([, v]) => v).sort((a, b) => b[1] - a[1]);
+          body = hero('Total saved', rm(s), money2('Remaining', r) + money2('Goal', pocket.goal)) + '<div class="grid2"><div class="stack">'
             + card('Savings goal', goalBar + `<p class="gap">By ${fmt(pocket.end)}</p><p class="num">${r ? pocket.end < today ? 'Target date passed' : rm(Math.ceil(r / n)) + ' / month' : 'Goal reached'}</p><div class="buttons gap">${btn('+ Add savings', "entry('Savings')", 'primary')}${btn('Take out', "entry('Savings','out')")}</div>`, btn('Edit goal', 'editGoal()'))
-            + card('Savings history', logRows(pocket.logs.filter(x => x.k === 'Savings')) + `<small class="gap">Opening savings · ${rm(pocket.base)}</small>`) + '</div>';
+            + (kept.length ? card('Where it’s saved', kept.map(([p, v]) => row(`<span class="grow">${esc(placeName(p))}</span>`, `<b class="${v < 0 ? 'danger' : ''}">${rm(v)}</b>`) + bar(v / (s || 1))).join(''), btn('Move', 'moveSavings()')) : '')
+            + '</div>' + card('Savings history', logRows(pocket.logs.filter(x => x.k === 'Savings')) + `<small class="gap">Opening savings · ${rm(pocket.base)}</small>`) + '</div>';
         }
         if (tab === 'Plans') body = plans();
 
@@ -2096,15 +2124,62 @@ function showGrabInput() {
       function removeLog(id) {
         const x = pocket.logs.find(y => y.id === id);
         if (!x) return;
-        if (x.k === 'Savings' && saved() < x.v) return alert('Undo a withdrawal first.');
-        if (confirm('Undo ' + (x.name || x.k) + ' · ' + rm(x.v) + '?')) commit(db => { db.logs = db.logs.filter(y => y.id !== id); });
+        if (x.k === 'Savings' && (saved() < x.v || overdrawn(pocket.logs.filter(y => y.id !== id)))) return alert('Undo the later withdrawal or move first.');
+        if (confirm('Undo ' + (x.name || x.k) + ' · ' + rm(x.moved || x.v) + '?')) commit(db => { db.logs = db.logs.filter(y => y.id !== id); });
+      }
+      // "Where" list for the savings forms; Other… opens a box to type a new place
+      function placeField(label, key, chosen) {
+        const list = allPlaces();
+        return `<label>${label}<select name="${key}" required onchange="Money.otherPlace(this)"><option value="" ${chosen ? '' : 'selected'} disabled>Choose a place</option>${list.map(p => `<option value="=${esc(p)}" ${p === chosen ? 'selected' : ''}>${esc(p)}</option>`).join('')}<option value="+">Other…</option></select></label><label hidden>Name of the place<input type="text" name="${key}New" maxlength="30" placeholder="e.g. Tabung Haji" autocomplete="off"></label>`;
+      }
+      function fromField(label) {
+        return `<label>${label}<select name="from" required>${Object.entries(placeTotals()).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([p, v]) => `<option value="=${esc(p)}">${esc(placeName(p))} · ${rm(v)}</option>`).join('')}</select></label>`;
+      }
+      function otherPlace(select) {
+        const label = select.parentElement.nextElementSibling, input = label.querySelector('input'), on = select.value === '+';
+        label.hidden = !on; input.required = on;
+        if (on) input.focus();
+      }
+      // values start with "=" so that a place can never be mistaken for "Other…"
+      function chosenPlace(o, key) {
+        if (o[key] !== '+') return o[key].slice(1);
+        const typed = o[key + 'New'].trim().replace(/\s+/g, ' ');
+        return allPlaces().find(p => p.toLowerCase() === typed.toLowerCase()) || typed;
+      }
+      function addSavings() {
+        const last = [...pocket.logs].reverse().find(x => x.k === 'Savings' && x.place);
+        modal('Add savings', amount() + placeField('Where are you saving it?', 'place', last && last.place), o => {
+          const place = chosenPlace(o, 'place');
+          if (!place) return alert('Type the name of the place.');
+          if (add('Savings', o.v, { place, name: 'Savings · ' + place })) showToast(rm(o.v) + 'saved in' + place);
+        });
+      }
+      function takeOut() {
+        if (saved() <= 0) return alert('There are no savings to take out yet.');
+        modal('Take out', amount() + fromField('From'), o => {
+          const place = o.from.slice(1);
+          if (o.v > saved() || o.v > (placeTotals()[place] || 0)) return alert('That is more than you have there.');
+          add('Savings', -o.v, place ? { place, name: 'Withdrawal · ' + place } : { name: 'Withdrawal' });
+        });
+      }
+      // One entry of RM 0, so the total stays right on the Pocket site too
+      function moveSavings() {
+        if (!Object.values(placeTotals()).some(v => v > 0)) return alert('There are no savings to move yet.');
+        modal('Move savings', amount() + fromField('From') + placeField('To', 'place'), o => {
+          const from = o.from.slice(1), place = chosenPlace(o, 'place');
+          if (!place) return alert('Type the name of the place.');
+          if (place === from) return alert('Choose two different places.');
+          if (o.v > (placeTotals()[from] || 0)) return alert('That is more than you have there.');
+          add('Savings', 0, { moved: o.v, from, place, name: 'Moved ' + rm(o.v) + ' · ' + placeName(from) + ' to ' + place });
+        }, 'Move');
       }
       function entry(k, id) {
-        const d = pocket.debts.find(x => x.id === id), out = id === 'out';
-        modal(d ? 'Log a payment' : out ? 'Take out' : k === 'Grab' ? 'Grab earnings' : 'Add savings', amount() + (d ? '<small>Only record payments you haven’t marked paid in Month.</small>' : ''), o => {
+        if (k === 'Savings') return id === 'out' ? takeOut() : addSavings();
+        const d = pocket.debts.find(x => x.id === id);
+        modal(d ? 'Log a payment' : 'Grab earnings', amount() + (d ? '<small>Only record payments you haven’t marked paid in Month.</small>' : ''), o => {
           const now = d && pocket.debts.find(x => x.id === id);
-          if (d && (!now || o.v > remaining(now)) || out && o.v > saved()) return alert('Amount exceeds the remaining balance.');
-          add(k, out ? -o.v : o.v, d ? { debt: id, name: now.name } : out ? { name: 'Withdrawal' } : {});
+          if (d && (!now || o.v > remaining(now))) return alert('Amount exceeds the remaining balance.');
+          add(k, o.v, d ? { debt: id, name: now.name } : {});
         });
       }
       function editGoal() {
@@ -2218,7 +2293,7 @@ function showGrabInput() {
         savePlans(); showToast('Moved to Debts');
       }
 
-      return { render, go, open, move, balances, useOldBalances, spend, removeLog, entry, editGoal, grabGoal, debt, deleteDebt, pay, bill, deleteBill, plan, deletePlan, togglePlan, movePlan, moveDebt, monthInfo, rm, saved, dueBills, repeating, billTone, billWhen, payBtn };
+      return { render, go, open, move, balances, useOldBalances, spend, removeLog, entry, otherPlace, moveSavings, placeTotals, editGoal, grabGoal, debt, deleteDebt, pay, bill, deleteBill, plan, deletePlan, togglePlan, movePlan, moveDebt, monthInfo, rm, saved, dueBills, repeating, billTone, billWhen, payBtn };
     })();
 
 // ===================================================================
