@@ -260,7 +260,9 @@ dialog.modal { inset:0; margin:auto; } dialog.modal[open] { display:block; } dia
 
 /* Sidebar on computers, a narrow one on tablets, the bottom menu on phones */
 @media (min-width:721px) {
-  body { padding-left:var(--side); --side:232px; }
+  /* same space on both sides, so the page stays in the middle with the menu shown or hidden */
+  html { scrollbar-gutter:stable; }
+  body { padding-inline:var(--side); --side:232px; }
   .topbar { position:fixed; inset:0 auto 0 0; width:var(--side); border:0; border-right:1px solid var(--line); overflow-y:auto; scrollbar-width:thin; }
   .topbar > div { min-height:100%; height:auto; max-width:none; padding:24px 16px 20px; flex-direction:column; align-items:stretch; justify-content:flex-start; gap:26px; }
   .brand { padding:0 8px; }
@@ -268,7 +270,6 @@ dialog.modal { inset:0; margin:auto; } dialog.modal[open] { display:block; } dia
   nav button { font-size:15px; padding:11px 12px; gap:12px; }
   .topbar .buttons { margin-top:auto; border-top:1px solid var(--line2); padding-top:16px; }
   #syncButton { flex:1; min-width:0; }
-  .toasts { left:calc(50% + var(--side) / 2); }
   .topbar .buttons { flex-wrap:wrap; gap:6px; } #syncButton { flex:1 0 100%; }
   .tool { flex:1; width:auto; height:40px; display:inline-flex; align-items:center; justify-content:center; gap:8px; } .tool span { display:inline; }
   #hideMenu { display:inline-grid; position:absolute; top:24px; right:10px; }
@@ -276,7 +277,7 @@ dialog.modal { inset:0; margin:auto; } dialog.modal[open] { display:block; } dia
   body.no-side { --side:60px; } .no-side .topbar { display:none; } .no-side #showMenu { display:inline-grid; position:fixed; left:14px; top:20px; z-index:20; background:var(--surface); }
 }
 @media (min-width:1360px) { body.no-side { --side:0px; } }
-@media (min-width:721px) and (max-width:1100px) {
+@media (min-width:721px) and (max-width:1359px) {
   body { --side:92px; }
   .topbar > div { padding:20px 8px 16px; gap:20px; }
   .brand { justify-content:center; padding:0; } .brand span { display:none; }
@@ -286,7 +287,7 @@ dialog.modal { inset:0; margin:auto; } dialog.modal[open] { display:block; } dia
   .topbar .buttons { flex-direction:column; gap:3px; } #syncButton { flex:none; width:100%; font-size:12px; padding:8px 2px; white-space:normal; }
   .tool { flex:none; width:100%; height:auto; padding:8px 2px; flex-direction:column; gap:3px; font-size:12px; }
 }
-@media (max-width:940px) { .grid2, .with-side, .notes { grid-template-columns:minmax(0,1fr); } .scene { width:58%; } main { padding-inline:16px; } .note-list { max-height:230px; } .side-lists .lists { display:flex; flex-wrap:wrap; } .lists button.list { width:auto; } #customLists { display:contents; } }
+@media (max-width:980px) { .grid2, .with-side, .notes { grid-template-columns:minmax(0,1fr); } .scene { width:58%; } main { padding-inline:16px; } .note-list { max-height:230px; } .side-lists .lists { display:flex; flex-wrap:wrap; } .lists button.list { width:auto; } #customLists { display:contents; } }
 @media (max-width:720px) {
   .topbar > div { height:62px; padding-inline:16px; } .brand { font-size:19px; gap:8px; } .brand svg { width:33px; height:33px; } .topbar .buttons { gap:3px; } #syncButton { font-size:13px; padding:8px 10px; margin-right:3px; }
   .count-dot { position:absolute; top:2px; left:calc(50% + 5px); min-width:17px; height:17px; line-height:17px; font-size:10px; padding:0 4px; }
