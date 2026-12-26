@@ -2301,7 +2301,8 @@ function showReasonInput() {
     const accountKeys = Object.keys(accounts);
     // A dated deposit is shared by Tracker and Finance. Older unassigned Grab entries stay separate.
     const grabShift = date => pocket.logs.find(x => x.receivedIn && x.date === date);
-    const QUICK_SPEND = ['Food', 'Petrol', 'Shopping', 'ASB', 'Cash Box', 'Other'];
+    const QUICK_SAVINGS = ['ASB', 'Cash Box'];
+    const QUICK_SPEND = ['Food', 'Petrol', 'Shopping', ...QUICK_SAVINGS, 'Other'];
     // Keep older categories valid for saved entries and account deductions.
     const SPEND = [...QUICK_SPEND, 'Bike', 'Family'];
     const klDate = () => new Date(Date.now() + 28800000).toISOString().slice(0, 10);
@@ -2320,7 +2321,8 @@ function showReasonInput() {
         for (const x of group) need(x && isId(x.id) && Number.isSafeInteger(x.v) && (x.name == null || typeof x.name === 'string') && (!x.debt || isId(x.debt)) && (!x.bill || isId(x.bill)));
       }
       need(o.logs.every(x => x.receivedIn == null || (x.k === 'Grab' && money(x.v) && accountKeys.includes(x.receivedIn) && (x.remark == null || typeof x.remark === 'string'))));
-      need(o.logs.every(x => x.paidFrom == null || (accountKeys.includes(x.paidFrom) && money(x.v) && (SPEND.includes(x.k) || x.k === 'Bill'))));
+      need(o.logs.every(x => x.quickSaving == null || (x.quickSaving === true && x.k === 'Savings' && QUICK_SAVINGS.includes(x.place) && !x.moved && x.v > 0)));
+      need(o.logs.every(x => x.paidFrom == null || (accountKeys.includes(x.paidFrom) && money(x.v) && (SPEND.includes(x.k) || x.quickSaving || x.k === 'Bill'))));
       need(o.logs.every(x => isDate(x.date) && [...SPEND, 'Grab', 'Savings', 'Bill', 'Debts'].includes(x.k)));
       need(o.logs.every(x => [x.place, x.from].every(p => p == null || typeof p === 'string') && (x.moved == null || money(x.moved)))); // where savings are kept
       need(o.bills.every(x => +x.day >= 1 && +x.day <= 31 && /^\d{4}-\d\d$/.test(x.start)));
@@ -2374,7 +2376,7 @@ function showReasonInput() {
       const saved = (db = pocket) => db.base + sum(db.logs.filter(x => x.k === 'Savings'));
 
       // Where savings are kept: '' means no place was chosen (opening savings, or added on the Pocket site)
-      const PLACES = ['ASB', 'GX Pocket', 'Cash'];
+      const PLACES = [...QUICK_SAVINGS, 'GX Pocket', 'Cash'];
       const placeName = p => p || 'No place set';
       function placeTotals(db = pocket) {
         const t = { '': db.base };
@@ -2417,11 +2419,13 @@ function showReasonInput() {
           a[key + 'Offset'] = Math.max(0, -opening);
         }
       }
+      // A quick deposit uses one savings log for both the budget and the destination.
+      const spendCategory = x => x.quickSaving ? x.place : x.k;
       function monthInfo(m) {
         const a = { ...pocket.months[m] };
         const before = Object.keys(pocket.months).filter(k => k < m && pocket.months[k].Salary != null).sort().pop();
         const salary = a.Salary ?? pocket.months[before]?.Salary ?? 0;
-        const bs = bills(m), logs = pocket.logs.filter(x => x.date.startsWith(m)), spent = logs.filter(x => SPEND.includes(x.k));
+        const bs = bills(m), logs = pocket.logs.filter(x => x.date.startsWith(m)), spent = logs.filter(x => SPEND.includes(spendCategory(x)));
         for (const key of accountKeys) a[key] = (a[key] || 0) - (a[key + 'Offset'] || 0) + accountChange(logs, key);
         const grab = sum(logs.filter(x => x.k === 'Grab')), afterBills = salary - sum(bs);
         return { a, salary, bs, logs, spent, grab, afterBills, left: afterBills - sum(spent) + grab };
@@ -2540,8 +2544,8 @@ function showReasonInput() {
         if (tab === 'Month') {
           const old = moneySituation.gxbank || moneySituation.cash;
           const totalSpent = sum(i.spent);
-          const categories = SPEND.filter(k => QUICK_SPEND.includes(k) || i.spent.some(x => x.k === k)).map(k => {
-            const v = sum(i.spent.filter(x => x.k === k));
+          const categories = SPEND.filter(k => QUICK_SPEND.includes(k) || i.spent.some(x => spendCategory(x) === k)).map(k => {
+            const v = sum(i.spent.filter(x => spendCategory(x) === k));
             return `<div class="category-row">${badge(k)}<div class="grow">${row(k, `<b>${rm(v)}</b>`)}${bar(v / (totalSpent || 1))}</div></div>`;
           }).join('');
           body = summary + '<div class="grid2 month-overview"><div class="stack">'
@@ -2640,9 +2644,13 @@ function showReasonInput() {
         const v = Math.round(el.value * 100);
         const source = $('#moneyApp select[name=paidFrom]');
         if (!source.reportValidity()) return;
-        if (charge(k, v, source.value)) {
+        const saving = QUICK_SAVINGS.includes(k);
+        const added = saving
+          ? charge('Savings', v, source.value, { quickSaving: true, place: k, name: 'Savings · ' + k })
+          : charge(k, v, source.value);
+        if (added) {
           $('#moneyAmount').value = '';
-          showToast(k + ' · ' + rm(v) + ' saved');
+          showToast(saving ? rm(v) + ' saved in ' + k : k + ' · ' + rm(v) + ' saved');
         }
       }
       async function removeLog(id) {
