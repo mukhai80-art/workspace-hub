@@ -221,12 +221,30 @@ dialog.modal { inset:0; margin:auto; } dialog.modal[open] { display:block; } dia
 [data-theme="light"] .check.on, [data-theme="light"] .week span.on { background:#12805f; border-color:#12805f; }
 @media (prefers-reduced-motion:reduce) { * { animation:none !important; transition:none !important; } }
 
-@media (max-width:1120px) { nav button { flex-direction:column; gap:2px; font-size:12px; padding:7px 9px; } }
-@media (max-width:860px) { .grid2, .with-side, .notes { grid-template-columns:minmax(0,1fr); } .scene { width:58%; } .topbar > div, main { padding-inline:16px; } .note-list { max-height:230px; } .side-lists .lists { display:flex; flex-wrap:wrap; } .lists button.list { width:auto; } #customLists { display:contents; } }
+/* Sidebar on computers, a narrow one on tablets, the bottom menu on phones */
+@media (min-width:721px) {
+  body { padding-left:var(--side); --side:232px; }
+  .topbar { position:fixed; inset:0 auto 0 0; width:var(--side); border:0; border-right:1px solid var(--line); overflow-y:auto; scrollbar-width:thin; }
+  .topbar > div { min-height:100%; height:auto; max-width:none; padding:24px 16px 20px; flex-direction:column; align-items:stretch; justify-content:flex-start; gap:26px; }
+  .brand { padding:0 8px; }
+  nav { flex-direction:column; gap:4px; }
+  nav button { font-size:15px; padding:11px 12px; gap:12px; }
+  .topbar .buttons { margin-top:auto; border-top:1px solid var(--line2); padding-top:16px; }
+  #syncButton { flex:1; min-width:0; }
+  .toasts { left:calc(50% + var(--side) / 2); }
+}
+@media (min-width:721px) and (max-width:1100px) {
+  body { --side:92px; }
+  .topbar > div { padding:20px 8px 16px; gap:20px; }
+  .brand { justify-content:center; padding:0; } .brand span { display:none; }
+  nav button { flex-direction:column; gap:3px; font-size:12px; padding:9px 2px; justify-content:center; }
+  .topbar .buttons { flex-direction:column; } #syncButton { flex:none; width:100%; font-size:12px; padding:8px 2px; white-space:normal; }
+}
+@media (max-width:940px) { .grid2, .with-side, .notes { grid-template-columns:minmax(0,1fr); } .scene { width:58%; } main { padding-inline:16px; } .note-list { max-height:230px; } .side-lists .lists { display:flex; flex-wrap:wrap; } .lists button.list { width:auto; } #customLists { display:contents; } }
 @media (max-width:720px) {
-  .topbar > div { height:62px; }
+  .topbar > div { height:62px; padding-inline:16px; }
   nav { position:fixed; bottom:0; left:0; width:100%; background:var(--surface); z-index:30; padding:6px 4px calc(6px + env(safe-area-inset-bottom)); border-top:1px solid var(--line); gap:0; }
-  nav button { flex:1 1 0; min-width:0; font-size:11px; padding:7px 0; justify-content:center; }
+  nav button { flex:1 1 0; min-width:0; flex-direction:column; gap:2px; font-size:11px; padding:7px 0; justify-content:center; }
   main { padding-bottom:calc(100px + env(safe-area-inset-bottom)); }
   .heading { margin:19px 0 14px; flex-wrap:wrap; gap:6px; } h1 { font-size:24px; } h2 { font-size:18px; }
   .hero, .card { padding:18px; border-radius:16px; } .task { padding:14px; }
