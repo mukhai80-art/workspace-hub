@@ -159,6 +159,7 @@ form { display:grid; gap:14px; }
 .amount { display:flex; align-items:center; gap:12px; background:var(--field); border:1px solid var(--field-line); border-radius:10px; padding:10px 17px; font-size:20px; font-weight:600; color:var(--muted); margin:4px 0 16px; }
 .amount input { border:0; background:none; padding:0; color:var(--text); font-size:27px; font-weight:600; outline:0; width:100%; min-width:0; }
 .amount:focus-within { outline:2px solid var(--bar); }
+.amount + label { display:grid; gap:6px; margin:12px 0; }
 .cats { display:grid; grid-template-columns:repeat(3,1fr); gap:11px; }
 .cats button { border:1px solid var(--line); border-radius:14px; display:flex; flex-direction:column; align-items:center; padding:13px 3px; gap:7px; font-size:14px; font-weight:600; }
 .cats button:hover { background:var(--hover); }
@@ -1899,6 +1900,8 @@ function showGrabInput() {
     // FINANCE (Pocket): same cloud record as the Pocket site, pocket/{uid}
     // Amounts are whole sen. Days follow Malaysia time, as in Pocket.
     // ===================================================================
+    const accounts = { 'GX Bank': 'GX Main', Boost: 'BoostBank', Cash: 'Cash' };
+    const accountKeys = Object.keys(accounts);
     const SPEND = ['Food', 'Petrol', 'Shopping', 'Bike', 'Family', 'Other'];
     const klDate = () => new Date(Date.now() + 28800000).toISOString().slice(0, 10);
     const emptyPocket = () => ({ months: {}, bills: [], debts: [], logs: [], goal: 100000, end: (Number(klDate().slice(0, 4)) + 1) + '-12-31', base: 0, grab: 0 });
@@ -1915,6 +1918,7 @@ function showGrabInput() {
         need(Array.isArray(group));
         for (const x of group) need(x && isId(x.id) && Number.isSafeInteger(x.v) && (x.name == null || typeof x.name === 'string') && (!x.debt || isId(x.debt)) && (!x.bill || isId(x.bill)));
       }
+      need(o.logs.every(x => x.paidFrom == null || (accountKeys.includes(x.paidFrom) && money(x.v) && (SPEND.includes(x.k) || x.k === 'Bill'))));
       need(o.logs.every(x => isDate(x.date) && [...SPEND, 'Grab', 'Savings', 'Bill', 'Debts'].includes(x.k)));
       need(o.logs.every(x => [x.place, x.from].every(p => p == null || typeof p === 'string') && (x.moved == null || money(x.moved)))); // where savings are kept
       need(o.bills.every(x => +x.day >= 1 && +x.day <= 31 && /^\d{4}-\d\d$/.test(x.start)));
@@ -1998,11 +2002,21 @@ function showGrabInput() {
           return { ...b, m, paid, due, days: (Date.parse(due) - Date.parse(today)) / 86400000, v: paid ? paid.v : debt ? Math.min(b.v, remaining(debt)) : b.v };
         }).filter(b => b.v > 0).sort((a, b) => a.days - b.days);
       }
+      // Derive deductions from the merged log so undo and duplicate bill removal reconcile automatically.
+      function deductions(logs, key) {
+        return sum(logs.filter(x => x.paidFrom === key));
+      }
+      function setBalances(db, m, values) {
+        const logs = db.logs.filter(x => x.date.startsWith(m));
+        const a = db.months[m] ||= {};
+        for (const key of accountKeys) if (key in values) a[key] = values[key] + deductions(logs, key);
+      }
       function monthInfo(m) {
-        const a = pocket.months[m] || {};
+        const a = { ...pocket.months[m] };
         const before = Object.keys(pocket.months).filter(k => k < m && pocket.months[k].Salary != null).sort().pop();
         const salary = a.Salary ?? pocket.months[before]?.Salary ?? 0;
         const bs = bills(m), logs = pocket.logs.filter(x => x.date.startsWith(m)), spent = logs.filter(x => SPEND.includes(x.k));
+        for (const key of accountKeys) a[key] = (a[key] || 0) - deductions(logs, key);
         const grab = sum(logs.filter(x => x.k === 'Grab')), afterBills = salary - sum(bs);
         return { a, salary, bs, logs, spent, grab, afterBills, left: afterBills - sum(spent) + grab };
       }
@@ -2050,7 +2064,21 @@ function showGrabInput() {
           + (b.paid ? btn('Undo', `removeLog('${b.paid.id}')`) : btn('Paid', `pay('${b.id}','${b.m}')`))
           + (tab === 'Month' ? iconBtn('edit', 'Edit bill', `bill('${b.id}')`) : '') + '</div>';
       }
-      const logRows = a => a.slice().reverse().map(x => `<div class="item">${logBadge(x.k)}<div class="grow">${esc(x.name || x.k)}<small>${fmt(x.date)}</small></div><b>${rm(x.moved || x.v)}</b>${iconBtn('close', 'Remove entry', `removeLog('${x.id}')`)}</div>`).join('') || '<p class="muted">No entries yet.</p>';
+      function paymentField(a) {
+        const options = accountKeys.map(k => `<option value="${k}">${accounts[k]} · ${rm(a[k])}</option>`).join('');
+        return `<label>Pay from<select name="paidFrom" required><option value="" disabled selected>Choose an account</option>${options}<option value="none">Don’t deduct from an account</option></select></label>`;
+      }
+      function charge(k, v, source, extra = {}) {
+        if (source === 'none') return add(k, v, extra);
+        if (!accountKeys.includes(source)) return false;
+        const available = monthInfo(klDate().slice(0, 7)).a[source];
+        if (v > available) {
+          alert(accounts[source] + ' has ' + rm(available) + '. Choose another account or update your balance.');
+          return false;
+        }
+        return add(k, v, { ...extra, paidFrom: source });
+      }
+      const logRows = a => a.slice().reverse().map(x => `<div class="item">${logBadge(x.k)}<div class="grow">${esc(x.name || x.k)}<small>${fmt(x.date)}${x.paidFrom ? " · " + accounts[x.paidFrom] : ""}</small></div><b>${rm(x.moved || x.v)}</b>${iconBtn('close', 'Remove entry', `removeLog('${x.id}')`)}</div>`).join('') || '<p class="muted">No entries yet.</p>';
 
       function render() {
         const root = $('#moneyApp');
@@ -2061,6 +2089,8 @@ function showGrabInput() {
         const goalBar = bar(s / pocket.goal) + row(`<b>${rm(s)}</b>`, `<small>of ${rm(pocket.goal)}</small>`);
         const showGrab = settings.showGrab || i.grab > 0;
         const summary = hero('Left ' + (tab === 'Month' && m !== today.slice(0, 7) ? 'in ' + monthName(m) : 'this month'), rm(i.left), money2('Salary', i.salary) + money2('Bills', sum(i.bs)) + money2('Spending', sum(i.spent)) + (showGrab ? money2('Grab', i.grab) : ''));
+        const held = accountKeys.reduce((t, k) => t + i.a[k], 0);
+        const balanceRows = accountKeys.map(k => row(`<span>${accounts[k]}</span>`, `<b>${rm(i.a[k])}</b>`)).join('');
         let body = '';
 
         if (tab === 'Today') {
@@ -2068,19 +2098,20 @@ function showGrabInput() {
           if (!due.length) due = bills(shift(m, 1)).filter(b => !b.paid);
           const urgent = due.filter(b => b.days <= 3), spentToday = i.spent.filter(x => x.date === today);
           body = summary + '<div class="grid2">'
-            + card('Quick spend', '<label class="amount">RM <input aria-label="Spending amount" id="moneyAmount" type="number" min="0.01" max="999999999" step="0.01" placeholder="0.00" inputmode="decimal" required></label><div class="cats">'
+            + card('Quick spend', '<label class="amount">RM <input aria-label="Spending amount" id="moneyAmount" type="number" min="0.01" max="999999999" step="0.01" placeholder="0.00" inputmode="decimal" required></label>' + paymentField(i.a) + '<div class="cats">'
               + SPEND.map(k => `<button type="button" onclick="Money.spend('${k}')">${badge(k)}${k}</button>`).join('') + '</div>', `<small>Today · ${rm(sum(spentToday))}</small>`)
             + '<div class="stack">'
+            + card('Money situation', balanceRows + '<hr>' + row('<b>Total available</b>', `<b>${rm(held)}</b>`), btn('Edit balances', 'editToday()'))
             + card(icon('bill') + 'Upcoming bills', due.length ? (urgent.length ? urgent : due.slice(0, 1)).map(billRow).join('') : empty('calendar', i.bs.length ? 'All bills paid this month.' : 'No bills scheduled.'), btn('+ Add bill', 'bill()', 'link'))
             + card(icon('Savings') + 'Savings goal', goalBar + `<small class="gap">Target · ${fmt(pocket.end)}</small>`, btn('View goal', "go('Savings')", 'link'))
             + '</div></div>'
             + card('Today’s activity', logRows(i.logs.filter(x => x.date === today)), showGrab ? btn('+ Grab earnings', "entry('Grab')") : '');
         }
         if (tab === 'Month') {
-          const old = moneySituation.gxbank || moneySituation.cash, held = ['Cash', 'GX Bank', 'Boost'].reduce((t, k) => t + (i.a[k] || 0), 0);
+          const old = moneySituation.gxbank || moneySituation.cash;
           const figure = (label, v) => `<div><small>${label}</small><b class="num ${v < 0 ? 'danger' : ''}">${v < 0 ? 'Short by ' : ''}${rm(Math.abs(v))}</b></div>`;
           body = summary + '<div class="grid2"><div class="stack">'
-            + card('Balances', ['Cash', 'GX Bank', 'Boost'].map(k => row(`<span>${k}</span>`, `<b>${rm(i.a[k] || 0)}</b>`)).join('')
+            + card('Balances', balanceRows
               + (old ? `<div class="note-box">Your earlier Finance page had GX Bank ${rm(Math.round(moneySituation.gxbank * 100))} and cash ${rm(Math.round(moneySituation.cash * 100))}. ${btn('Use these', 'useOldBalances()', 'link')}</div>` : '')
               + `<hr><div class="figures">${figure('Projected salary left after bills', i.afterBills)}${figure('Total with balances', held + i.afterBills)}</div>`, btn('Edit balances', 'balances()'))
             + card('Monthly bills', i.bs.map(billRow).join('') || empty('bill', 'No bills this month.'), btn('+ Add bill', 'bill()'))
@@ -2135,6 +2166,12 @@ function showGrabInput() {
         };
         d.showModal();
       }
+      const balanceFields = a => accountKeys.map(k => field(accounts[k] + ' (RM)', k, rmValue(a[k]))).join('');
+      const balanceHint = '<small>Enter current balances for this month. New payments deduct from the account you choose. Editing balances does not change your budget.</small>';
+      function editToday() {
+        const m = klDate().slice(0, 7);
+        modal('Money situation', balanceFields(monthInfo(m).a) + balanceHint, values => commit(db => setBalances(db, m, values)));
+      }
       function balances() {
         const m = month, { a, salary } = monthInfo(m), all = pocket.salaries || {};
         const fix = fixedSalary(pocket, m) ?? all[Object.keys(all).sort()[0]] ?? null; // a month before the first one still offers it
@@ -2142,8 +2179,8 @@ function showGrabInput() {
         const option = (v, text) => `<option value="${v}" ${v === kind ? 'selected' : ''}>${text}</option>`;
         modal('Salary and balances', `<label>Salary<select name="kind" onchange="Money.otherPlace(this)">${fix == null ? '' : option('fix', rm(fix) + ' · fixed salary')}${option('new', fix == null ? 'Set my fixed salary' : 'Change my fixed salary')}${option('once', 'Different this month only')}</select></label>`
           + field('Salary amount (RM)', 'Salary', rmValue(salary || fix || 0)).replace('<label>', kind === 'fix' ? '<label hidden>' : '<label>')
-          + ['Cash', 'GX Bank', 'Boost'].map(k => field(k + ' (RM)', k, rmValue(a[k] ?? 0))).join('')
-          + '<small>Your fixed salary is used every month. A change counts from ' + monthName(m) + ' onward. Account balances are snapshots and do not affect your budget.</small>', ({ kind, Salary, ...rest }) => {
+          + balanceFields(a)
+          + '<small>Your fixed salary is used every month. A change counts from ' + monthName(m) + ' onward.</small>' + balanceHint, ({ kind, Salary, ...rest }) => {
           const v = kind === 'fix' ? fix : Salary;
           commit(db => {
             if (kind === 'new' && v) { // later months still on the old amount follow the new one; one-off months stay
@@ -2151,14 +2188,15 @@ function showGrabInput() {
               db.salaries = { ...db.salaries, [m]: v };
               for (const k in db.months) if (k > m && k < until && old != null && db.months[k].Salary === old) db.months[k].Salary = v;
             }
-            db.months[m] = { ...db.months[m], ...rest, Salary: v };
+            setBalances(db, m, rest);
+            db.months[m].Salary = v;
             settleSalary(db);
           });
         });
       }
       function useOldBalances() {
         const m = month, sen = v => Math.max(0, Math.round(v * 100)), { gxbank, cash } = moneySituation, { salary } = monthInfo(m);
-        if (!commit(db => { db.months[m] = { Salary: salary, ...db.months[m], Cash: sen(cash), 'GX Bank': sen(gxbank) }; })) return;
+        if (!commit(db => { setBalances(db, m, { Cash: sen(cash), 'GX Bank': sen(gxbank) }); db.months[m].Salary ??= salary; })) return;
         moneySituation = { gxbank: 0, cash: 0, lastUpdated: '' };
         saveSection('finance'); render(); showToast('Balances copied to ' + monthName(m));
       }
@@ -2166,8 +2204,12 @@ function showGrabInput() {
         const el = $('#moneyAmount');
         if (!el.reportValidity()) return;
         const v = Math.round(el.value * 100);
-        el.value = '';
-        if (add(k, v)) showToast(k + ' · ' + rm(v) + ' saved');
+        const source = $('#moneyApp select[name=paidFrom]');
+        if (!source.reportValidity()) return;
+        if (charge(k, v, source.value)) {
+          $('#moneyAmount').value = '';
+          showToast(k + ' · ' + rm(v) + ' saved');
+        }
       }
       function removeLog(id) {
         const x = pocket.logs.find(y => y.id === id);
@@ -2255,7 +2297,12 @@ function showGrabInput() {
       }
       function pay(id, m) {
         const b = bills(m).find(x => x.id === id);
-        if (b && !b.paid) add('Bill', b.v, { name: b.name, bill: id, month: m, debt: b.debt });
+        if (!b || b.paid) return;
+        modal('Pay bill', `<p>${esc(b.name)} · ${rm(b.v)}</p>` + paymentField(monthInfo(klDate().slice(0, 7)).a), o => {
+          const current = bills(m).find(x => x.id === id);
+          if (!current || current.paid || current.v !== b.v) return alert('Bill changed. Close and reopen this payment.');
+          charge('Bill', b.v, o.paidFrom, { name: b.name, bill: id, month: m, debt: b.debt });
+        }, 'Mark paid');
       }
       // Fills in the due date as soon as a pay day is picked
       function billDue(form, m) {
@@ -2360,7 +2407,7 @@ function showGrabInput() {
         savePlans(); showToast('Moved to Debts');
       }
 
-      return { render, go, open, move, balances, useOldBalances, spend, removeLog, entry, otherPlace, moveSavings, placeTotals, editGoal, grabGoal, debt, deleteDebt, pay, bill, deleteBill, plan, deletePlan, togglePlan, movePlan, moveDebt, monthInfo, rm, saved, dueBills, repeating, startingSoon, billDue, billTone, billWhen, payBtn };
+      return { render, go, open, move, editToday, balances, useOldBalances, spend, removeLog, entry, otherPlace, moveSavings, placeTotals, editGoal, grabGoal, debt, deleteDebt, pay, bill, deleteBill, plan, deletePlan, togglePlan, movePlan, moveDebt, monthInfo, rm, saved, dueBills, repeating, startingSoon, billDue, billTone, billWhen, payBtn };
     })();
 
 // ===================================================================
