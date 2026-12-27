@@ -336,6 +336,14 @@ dialog.modal { inset:0; margin:auto; } dialog.modal[open] { display:block; } dia
 .plan-progress { display:flex; align-items:center; gap:18px; padding-top:16px; margin-top:12px; border-top:1px solid var(--line2); }
 .plan-progress .goal-meter { width:88px; font-size:19px; }
 .plan-progress .grow { display:grid; gap:4px; font-variant-numeric:tabular-nums; }
+.plan-budget { margin-top:16px; padding-top:12px; border-top:1px solid var(--line2); }
+.plan-budget .row { flex-wrap:wrap; gap:6px; }
+.plan-budget h3 { font-size:15px; }
+.budget-item { display:flex; align-items:center; gap:10px; padding:5px 0; font-size:14px; }
+.budget-item + .budget-item { border-top:1px solid var(--line2); }
+.budget-item .check.on + span { color:var(--muted); text-decoration:line-through; }
+.budget-total { background:var(--field); padding:12px; margin-top:6px; border-radius:10px; font-size:14px; color:var(--muted); }
+.budget-total b { color:var(--text); }
 .plan-progress strong { font-size:20px; }
 .plan-progress .buttons { margin-left:auto; }
 @media (max-width:760px) {
@@ -864,6 +872,7 @@ dialog.modal { width:min(440px,calc(100% - 24px)); }
         money: { gxbank: num(obj(obj(d).money).gxbank), cash: num(obj(obj(d).money).cash), lastUpdated: str(obj(obj(d).money).lastUpdated) },
         items: withIds(obj(d).items, i => ({
           type: ['debt', 'wishlist', 'program'].includes(i.type) ? i.type : 'debt', name: str(i.name), amount: num(i.amount), saved: num(i.saved), locations: planLocations(i),
+          items: withIds(i.items, x => ({ name:str(x.name), v:num(x.v), done:x.done === true })).filter(x => Number.isSafeInteger(x.v) && x.v > 0),
           dueDate: day(i.dueDate), priority: num(i.priority), status: i.status === 'settled' ? 'settled' : 'inprogress'
         }))
       }),
@@ -2886,7 +2895,7 @@ function showReasonInput() {
             return `<section class="card ${done ? 'faded' : ''}"><div class="item flat">${badge(KINDS[d.type][1])}<div class="grow"><b>${esc(d.name)}</b><small class="${late ? 'danger' : ''}">${KINDS[d.type][0]}${done ? ' · Done' : d.dueDate ? (late ? ' · Late · ' : ' · Due ') + fmt(d.dueDate) : ''}</small></div>`
               + (done ? '' : (pos > 0 ? iconBtn('up', 'Move up', `movePlan('${d.id}',-1)`) : '') + (pos < waiting.length - 1 ? iconBtn('down', 'Move down', `movePlan('${d.id}',1)`) : ''))
               + iconBtn('edit', 'Edit plan', `plan('${d.id}')`) + '</div>'
-              + planProgress(d, done) + '</section>';
+              + planProgress(d, done) + planBudget(d, done) + '</section>';
           }).join('') || card('Plan something', empty('Shopping', 'Add something you want to buy or an event you are saving for.'))) + '</div>';
       }
       const planSen = value => Math.round(value * 100);
@@ -2909,6 +2918,65 @@ function showReasonInput() {
             <b>${remaining ? rm(remaining) + ' left' : 'Target reached'}</b></div>
           <div class="buttons">${addButton}${btn(status, `togglePlan('${d.id}')`)}</div>
         </div>${locationSummary(planLocations(d), saved)}`;
+      }
+      function planBudget(plan, done) {
+        const items = plan.items || [];
+        if (plan.type === 'debt' || (done && !items.length)) return '';
+        const allocated = sum(items), left = planSen(plan.amount) - allocated;
+        const summary = left < 0 ? rm(-left) + ' over target' : left ? rm(left) + ' unallocated' : 'Fully allocated';
+        const addItem = done ? '' : btn('+ Add item', `editPlanItem('${plan.id}')`, 'link');
+        return `<div class="plan-budget">
+          ${row('<h3>Budget breakdown</h3>', addItem)}
+          ${items.map(item => {
+            const ids = `'${plan.id}','${item.id}'`;
+            return `<div class="budget-item">
+              ${checkBtn(item.done, `Money.togglePlanItem(${ids})`, 'Done: ' + item.name, true)}
+              <span class="grow">${esc(item.name)}</span><b>${rm(item.v)}</b>
+              ${iconBtn('edit', 'Edit item', `editPlanItem(${ids})`)}
+            </div>`;
+          }).join('')}
+          ${items.length ? `<div class="row budget-total"><b>${rm(allocated)} allocated</b><span class="${left < 0 ? 'danger' : ''}">${summary}</span></div>` : ''}
+        </div>`;
+      }
+      function editPlanItem(id, itemId) {
+        const plan = debtsList.find(d => d.id === id);
+        if (!plan) return;
+        const items = plan.items || [];
+        const item = items.find(x => x.id === itemId);
+        if (itemId && !item) return;
+        const available = planSen(plan.amount) - sum(items) + (item?.v || 0);
+        const hint = available < 0 ? rm(-available) + ' over target' : rm(available) + ' available to allocate';
+        modal(item ? 'Edit item' : 'Add item',
+          `<div class="box"><b>${esc(plan.name)}</b><small>${hint}</small></div>`
+          + field('Item name', 'name', item?.name || '', 'text maxlength=80')
+          + amount(item?.v, 'Budget (RM)')
+          + '<small>These items describe your budget. They leave your target, savings and balances unchanged.</small>',
+          ({ name, v }) => {
+            const current = debtsList.find(d => d.id === id);
+            if (!current || current.type === 'debt' || (item && !same(item, current.items?.find(x => x.id === itemId))))
+              return showNotice('This plan changed. Reopen it to check the latest details.');
+            if (!name.trim()) return showNotice('Enter an item name.');
+            current.items ||= [];
+            if (item) Object.assign(current.items.find(x => x.id === itemId), { name:name.trim(), v });
+            else current.items.push({ id:crypto.randomUUID(), name:name.trim(), v, done:false });
+            $('#moneyDlg').close();
+            savePlans();
+          }, item ? 'Save item' : 'Add item',
+          item ? btn('Delete item', `deletePlanItem('${id}','${itemId}')`, 'danger') : '');
+      }
+      function togglePlanItem(id, itemId) {
+        const item = debtsList.find(d => d.id === id)?.items?.find(x => x.id === itemId);
+        if (!item) return;
+        item.done = !item.done;
+        savePlans();
+      }
+      async function deletePlanItem(id, itemId) {
+        if (!await askDelete('Remove this item from the budget?')) return;
+        const plan = debtsList.find(d => d.id === id);
+        if (!plan?.items) return;
+        plan.items = plan.items.filter(x => x.id !== itemId);
+        $('#moneyDlg').close();
+        savePlans();
       }
       function addPlanSavings(id) {
         const d = debtsList.find(x => x.id === id && x.status === 'inprogress' && x.type !== 'debt');
@@ -2985,7 +3053,7 @@ function showReasonInput() {
         savePlans(); showToast('Moved to Debts');
       }
 
-      return { render, go, open, move, editShift, editToday, balances, useOldBalances, spend, removeLog, entry, otherPlace, moveSavings, placeTotals, editGoal, grabGoal, debt, deleteDebt, pay, bill, deleteBill, plan, addPlanSavings, deletePlan, togglePlan, movePlan, moveDebt, monthInfo, rm, saved, dueBills, repeating, startingSoon, billDue, billTone, billWhen, payBtn };
+      return { render, go, open, move, editShift, editToday, balances, useOldBalances, spend, removeLog, entry, otherPlace, moveSavings, placeTotals, editGoal, grabGoal, debt, deleteDebt, pay, bill, deleteBill, plan, addPlanSavings, editPlanItem, togglePlanItem, deletePlanItem, deletePlan, togglePlan, movePlan, moveDebt, monthInfo, rm, saved, dueBills, repeating, startingSoon, billDue, billTone, billWhen, payBtn };
     })();
 
 // ===================================================================
