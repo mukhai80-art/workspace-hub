@@ -347,6 +347,10 @@ dialog.modal { inset:0; margin:auto; } dialog.modal[open] { display:block; } dia
 .budget-item .check.on + span { color:var(--muted); text-decoration:line-through; }
 .budget-total { background:var(--field); padding:12px; margin-top:6px; border-radius:10px; font-size:14px; color:var(--muted); }
 .budget-total b { color:var(--text); }
+.modal .saving-choice { display:flex; align-items:center; gap:12px; padding:12px; border:1px solid var(--line); border-radius:12px; cursor:pointer; color:var(--text); }
+.modal .saving-choice:has(:checked) { border-color:var(--brand); background:var(--hover); }
+#moneyDlg .saving-choice input { width:18px; height:18px; margin:0; accent-color:var(--brand); }
+.saving-choice small { display:block; margin-top:3px; }
 .plan-progress strong { font-size:20px; }
 .plan-progress .buttons { margin-left:auto; }
 @media (max-width:760px) {
@@ -2989,12 +2993,53 @@ function showReasonInput() {
         savePlans();
       }
       async function deletePlanItem(id, itemId) {
-        if (!await askDelete('Remove this item from the budget? Any savings will stay in the plan.')) return;
         const plan = debtsList.find(d => d.id === id);
-        if (!plan?.items) return;
-        plan.items = plan.items.filter(x => x.id !== itemId);
-        $('#moneyDlg').close();
-        savePlans();
+        const item = plan?.items?.find(x => x.id === itemId);
+        if (!item) return;
+        const snapshot = JSON.stringify(plan);
+        const saved = planSen(plan.saved), amountSaved = item.savedSen || 0;
+        const locations = planLocations(plan);
+        const parts = { ...locations, Unassigned: saved - Object.values(locations).reduce((a,b) => a+b, 0) };
+        const keys = Object.keys(parts).filter(key => parts[key] > 0);
+        // Location totals belong to the plan, so ask for a split when it is ambiguous.
+        const split = keys.length > 1 && amountSaved < saved;
+        function remove(deductions) {
+          const current = debtsList.find(d => d.id === id);
+          if (JSON.stringify(current) !== snapshot)
+            return showNotice('This plan changed. Reopen it before deleting the item.');
+          if (deductions) {
+            if (keys.some(k => !Number.isSafeInteger(deductions[k]) || deductions[k] < 0 || deductions[k] > parts[k])
+                || keys.reduce((total,k) => total + deductions[k], 0) !== amountSaved)
+              return showNotice('Enter deductions totalling ' + rm(amountSaved) + ' within the amounts shown.');
+            for (const key of progressPlaces) locations[key] = (locations[key] || 0) - (deductions[key] || 0);
+            current.locations = locations;
+            current.saved = (saved - amountSaved) / 100;
+          }
+          current.items = current.items.filter(x => x.id !== itemId);
+          $('#moneyDlg').close();
+          savePlans();
+        }
+        if (!amountSaved) {
+          if (await askDelete('Remove this item from the budget?')) remove();
+          return;
+        }
+        const choice = (value, label, total) => `<label class="saving-choice">
+          <input type="radio" name="action" value="${value}" required>
+          <span><b>${label} ${rm(amountSaved)}</b><small>${rm(total)} saved in ${esc(plan.name)}</small></span></label>`;
+        modal('Delete budget item?', `<div class="box"><b>${esc(item.name)}</b><small>What should happen to this item’s savings?</small></div>`
+          + choice('keep', 'Keep', saved) + choice('deduct', 'Deduct', saved - amountSaved)
+          + '<div id="deductionFields"></div><small>Only plan progress changes. Your account balances and Savings stay the same.</small>',
+          values => {
+            if (values.action === 'keep') return remove();
+            if (values.action === 'deduct') remove(split ? values : { ...parts, [keys[0]]: amountSaved });
+          }, 'Delete item', '<button class="btn soft" type="button" onclick="this.form.parentElement.close()">Cancel</button>');
+        const form = $('#moneyDlg form');
+        form.querySelector('.primary').style.background = 'var(--danger-fill)';
+        form.onchange = event => {
+          if (event.target.name !== 'action' || !split) return;
+          $('#deductionFields').innerHTML = event.target.value === 'deduct'
+            ? `<div class="stack"><b>Where to deduct ${rm(amountSaved)}</b>${keys.map(key => field(key + ' · up to ' + rm(parts[key]), key, '0')).join('')}</div>` : '';
+        };
       }
       function addPlanSavings(id, itemId) {
         const d = debtsList.find(x => x.id === id && x.status === 'inprogress' && x.type !== 'debt');
