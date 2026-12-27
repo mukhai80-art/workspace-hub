@@ -831,6 +831,13 @@ dialog.modal { width:min(440px,calc(100% - 24px)); }
     const names = list => [...new Set(arr(list).map(x => str(x).trim()).filter(Boolean))];
     const dated = (map, fn) => Object.fromEntries(Object.keys(obj(map)).filter(day).sort().map(k => [k, fn(map[k])]).filter(x => x[1] != null));
 
+    const progressPlaces = ['GX Bank', 'Cash', 'ASB'];
+    // Plan totals are stored in RM. The breakdown uses whole sen.
+    function planLocations(plan) {
+      const parts = progressPlaces.map(key => num(plan.locations?.[key]));
+      if (parts.some(v => !Number.isSafeInteger(v) || v < 0) || parts.reduce((a,b) => a+b, 0) > Math.round(num(plan.saved) * 100)) return {};
+      return Object.fromEntries(progressPlaces.map((key,i) => [key, parts[i]]));
+    }
     const CLEAN = {
       tasks: d => ({
         lists: names(obj(d).lists),
@@ -856,7 +863,7 @@ dialog.modal { width:min(440px,calc(100% - 24px)); }
       finance: d => ({
         money: { gxbank: num(obj(obj(d).money).gxbank), cash: num(obj(obj(d).money).cash), lastUpdated: str(obj(obj(d).money).lastUpdated) },
         items: withIds(obj(d).items, i => ({
-          type: ['debt', 'wishlist', 'program'].includes(i.type) ? i.type : 'debt', name: str(i.name), amount: num(i.amount), saved: num(i.saved),
+          type: ['debt', 'wishlist', 'program'].includes(i.type) ? i.type : 'debt', name: str(i.name), amount: num(i.amount), saved: num(i.saved), locations: planLocations(i),
           dueDate: day(i.dueDate), priority: num(i.priority), status: i.status === 'settled' ? 'settled' : 'inprogress'
         }))
       }),
@@ -2335,6 +2342,7 @@ function showReasonInput() {
       }
       need(o.logs.every(x => x.receivedIn == null || (x.k === 'Grab' && money(x.v) && accountKeys.includes(x.receivedIn) && (x.remark == null || typeof x.remark === 'string'))));
       need(o.logs.every(x => x.quickSaving == null || (x.quickSaving === true && x.k === 'Savings' && QUICK_SAVINGS.includes(x.place) && !x.moved && x.v > 0)));
+      need(o.logs.every(x => x.keptIn == null || (x.k === 'Debts' && progressPlaces.includes(x.keptIn))));
       need(o.logs.every(x => x.paidFrom == null || (accountKeys.includes(x.paidFrom) && money(x.v) && (SPEND.includes(x.k) || x.quickSaving || x.k === 'Bill'))));
       need(o.logs.every(x => isDate(x.date) && [...SPEND, 'Grab', 'Savings', 'Bill', 'Debts'].includes(x.k)));
       need(o.logs.every(x => [x.place, x.from].every(p => p == null || typeof p === 'string') && (x.moved == null || money(x.moved)))); // where savings are kept
@@ -2524,7 +2532,7 @@ function showReasonInput() {
         }
         return add(k, v, { ...extra, paidFrom: source });
       }
-      const logRows = a => a.slice().reverse().map(x => `<div class="item${x.receivedIn ? ' deposit' : ''}">${logBadge(x.k)}<div class="grow">${esc(x.name || x.k)}<small>${fmt(x.date)}${x.receivedIn ? " → " + accounts[x.receivedIn] : x.paidFrom ? " · " + accounts[x.paidFrom] : ""}</small></div><b>${x.k === 'Grab' ? '+' : ''}${rm(x.moved || x.v)}</b>${x.receivedIn ? iconBtn('edit', 'Edit earnings', `editShift('${x.date}')`) : ''}${iconBtn('close', 'Remove entry', `removeLog('${x.id}')`)}</div>`).join('') || '<p class="muted">No entries yet.</p>';
+      const logRows = a => a.slice().reverse().map(x => `<div class="item${x.receivedIn ? ' deposit' : ''}">${logBadge(x.k)}<div class="grow">${esc(x.name || x.k)}<small>${fmt(x.date)}${x.keptIn ? " · " + esc(x.keptIn) : ""}${x.receivedIn ? " → " + accounts[x.receivedIn] : x.paidFrom ? " · " + accounts[x.paidFrom] : ""}</small></div><b>${x.k === 'Grab' ? '+' : ''}${rm(x.moved || x.v)}</b>${x.receivedIn ? iconBtn('edit', 'Edit earnings', `editShift('${x.date}')`) : ''}${iconBtn('close', 'Remove entry', `removeLog('${x.id}')`)}</div>`).join('') || '<p class="muted">No entries yet.</p>';
 
       function render() {
         const root = $('#moneyApp');
@@ -2577,7 +2585,10 @@ function showReasonInput() {
             + (pocket.debts.map(d => {
               const v = remaining(d), rate = sum(pocket.bills.filter(b => b.debt === d.id && !b.end && b.start <= m));
               const status = v < 0 ? 'Paid ' + rm(-v) + ' more than owed. Check the payments below.' : !v ? 'Fully paid' : rate ? Math.ceil(v / rate) + ' months left at ' + rm(rate) + ' per month' : 'Link a repeating bill in Month to estimate payoff.';
-              return card(esc(d.name), row(`<b>${rm(Math.max(0, v))} left</b>`, `<small>of ${rm(d.v)}</small>`) + bar(d.v ? 1 - v / d.v : 1) + `<small>${status}</small><div class="gap">${logRows(pocket.logs.filter(x => x.debt === d.id))}</div>`,
+              const payments = pocket.logs.filter(x => x.debt === d.id);
+              const tracked = payments.filter(x => x.keptIn);
+              const parts = Object.fromEntries(progressPlaces.map(key => [key, sum(tracked.filter(x => x.keptIn === key))]));
+              return card(esc(d.name), row(`<b>${rm(Math.max(0, v))} left</b>`, `<small>of ${rm(d.v)}</small>`) + bar(d.v ? 1 - v / d.v : 1) + `<small>${status}</small>${locationSummary(parts, sum(tracked))}<div class="gap">${logRows(payments)}</div>`,
                 '<div class="buttons">' + btn('Edit', `debt('${d.id}')`, 'link') + (v > 0 ? btn('Log a payment', `entry('Debts','${d.id}')`) : '') + '</div>');
             }).join('') || card('Track a loan', empty('Debts', 'Add the outstanding amount, then link a monthly bill.'))) + '</div>';
         }
@@ -2761,15 +2772,24 @@ function showReasonInput() {
           add('Savings', 0, { moved: o.v, from, place, name: 'Moved ' + rm(o.v) + ' · ' + placeName(from) + ' to ' + place });
         }, 'Move');
       }
+      function progressPicker() {
+        const options = progressPlaces.map(key => `<option>${key}</option>`).join('');
+        return `<label>Money kept in<span class="pay-picker">${icon('wallet')}
+          <select class="input" name="location" required><option value="" disabled selected>Choose a location</option>${options}</select></span></label>
+          <small>For tracking only. Your account balances and Savings stay the same.</small>`;
+      }
       function entry(k, id) {
         if (k === 'Grab') return editShift(klDate());
         if (k === 'Savings') return id === 'out' ? takeOut() : addSavings();
         const d = pocket.debts.find(x => x.id === id);
-        modal(d ? 'Log a payment' : 'Grab earnings', amount() + (d ? '<small>Only record payments you haven’t marked paid in Month.</small>' : ''), o => {
-          const now = d && pocket.debts.find(x => x.id === id);
-          if (d && (!now || o.v > remaining(now))) return showNotice('Amount exceeds the remaining balance.');
-          add(k, o.v, d ? { debt: id, name: now.name } : {});
-        });
+        if (!d) return showNotice('This debt is no longer available.');
+        modal('Log a payment', `<div class="box"><b>${esc(d.name)}</b><small>${rm(remaining(d))} left</small></div>`
+          + amount() + progressPicker()
+          + '<small>Only log payments you haven’t marked paid in Month.</small>', ({v, location}) => {
+          const now = pocket.debts.find(x => x.id === id);
+          if (!now || v > remaining(now)) return showNotice('Amount exceeds the remaining balance.');
+          add('Debts', v, { debt: id, name: now.name, keptIn: location });
+        }, 'Log payment');
       }
       function editGoal() {
         modal('Savings goal', field('Goal (RM)', 'goal', rmValue(pocket.goal), 'money', 0.01) + field('Target date', 'end', pocket.end, 'date') + field('Already saved before tracking (RM)', 'base', rmValue(pocket.base)), o => {
@@ -2870,6 +2890,12 @@ function showReasonInput() {
           }).join('') || card('Plan something', empty('Shopping', 'Add something you want to buy or an event you are saving for.'))) + '</div>';
       }
       const planSen = value => Math.round(value * 100);
+      function locationSummary(parts, total) {
+        const unassigned = total - progressPlaces.reduce((sum, key) => sum + (parts[key] || 0), 0);
+        const rows = progressPlaces.filter(key => parts[key]).map(key => key + ' · ' + rm(parts[key]));
+        if (unassigned > 0) rows.push('Unassigned · ' + rm(unassigned));
+        return rows.length ? `<div class="buttons gap">${rows.map(text => `<span class="pill">${text}</span>`).join('')}</div>` : '';
+      }
       function planProgress(d, done) {
         const target = planSen(d.amount), saved = planSen(d.saved), remaining = Math.max(0, target - saved);
         if (d.type === 'debt') return bar(target ? saved / target : 0)
@@ -2882,7 +2908,7 @@ function showReasonInput() {
           <div class="grow"><strong>${rm(saved)} saved</strong><small>Target · ${rm(target)}</small>
             <b>${remaining ? rm(remaining) + ' left' : 'Target reached'}</b></div>
           <div class="buttons">${addButton}${btn(status, `togglePlan('${d.id}')`)}</div>
-        </div>`;
+        </div>${locationSummary(planLocations(d), saved)}`;
       }
       function addPlanSavings(id) {
         const d = debtsList.find(x => x.id === id && x.status === 'inprogress' && x.type !== 'debt');
@@ -2890,12 +2916,15 @@ function showReasonInput() {
         const target = planSen(d.amount), saved = planSen(d.saved), remaining = target - saved;
         if (remaining <= 0) return;
         modal('Add savings', `<div class="box"><b>${esc(d.name)}</b><small>${rm(saved)} saved · ${rm(remaining)} left</small></div>`
-          + amount(null, 'Amount to add (RM)')
-          + '<small>This updates only this plan. Account balances and total Savings stay the same.</small>', ({ v }) => {
+          + amount(null, 'Amount to add (RM)') + progressPicker(), ({ v, location }) => {
           const current = debtsList.find(x => x.id === id);
           if (!current || current.status !== 'inprogress' || current.type !== d.type || planSen(current.amount) !== target || planSen(current.saved) !== saved)
             return showNotice('This plan changed. Reopen it to check the latest amount.');
           if (!Number.isSafeInteger(v) || v <= 0 || v > remaining) return showNotice('Enter an amount up to ' + rm(remaining) + '.');
+          if (!progressPlaces.includes(location)) return;
+          const locations = planLocations(current);
+          locations[location] = (locations[location] || 0) + v;
+          current.locations = locations;
           current.saved = (saved + v) / 100;
           $('#moneyDlg').close();
           savePlans();
@@ -2908,11 +2937,22 @@ function showReasonInput() {
       }
       function plan(id) {
         const d = debtsList.find(x => x.id === id) || { type: 'wishlist', saved: 0 };
+        const locations = planLocations(d);
+        const breakdown = d.type === 'debt' ? '' : `<details class="box"><summary>Where savings are kept</summary>
+          <small>Split the saved total across these accounts. Any remainder stays unassigned.</small>
+          ${progressPlaces.map(key => field(key + ' (RM)', key, rmValue(locations[key] || 0))).join('')}</details>`;
         modal(id ? 'Edit plan' : 'Add plan', `<label>Type<select name="type">${Object.keys(KINDS).filter(k => k !== 'debt' || d.type === 'debt').map(k => `<option value="${k}" ${k === d.type ? 'selected' : ''}>${KINDS[k][0]}</option>`).join('')}</select></label>`
-          + field('Name', 'name', d.name || '', 'text maxlength=80') + amount(d.amount == null ? null : Math.round(d.amount * 100), 'Target (RM)') + field('Saved so far (RM)', 's', String(d.saved)) + `<label>Due date (optional)<input type="date" name="dueDate" value="${d.dueDate || ''}"></label>`, o => {
+          + field('Name', 'name', d.name || '', 'text maxlength=80') + amount(d.amount == null ? null : Math.round(d.amount * 100), 'Target (RM)') + field('Saved so far (RM)', 's', String(d.saved)) + breakdown + `<label>Due date (optional)<input type="date" name="dueDate" value="${d.dueDate || ''}"></label>`, o => {
           const values = { type: o.type, name: o.name.trim(), amount: o.v / 100, saved: o.s / 100, dueDate: o.dueDate };
           const now = debtsList.find(x => x.id === id);
           if (id && !now) return showNotice('This plan was removed on another device.');
+          if (breakdown) {
+            if (progressPlaces.reduce((total, key) => total + o[key], 0) > o.s) {
+              $('#moneyDlg details').open = true;
+              return showNotice('The account amounts exceed Saved so far. Adjust the split or the total.');
+            }
+            values.locations = Object.fromEntries(progressPlaces.map(key => [key, o[key]]));
+          }
           if (now) Object.assign(now, values); else debtsList.push({ id: 'fin_' + Date.now(), ...values, priority: debtsList.length + 1, status: 'inprogress' });
           $('#moneyDlg').close(); savePlans();
           if (values.saved >= values.amount) { celebrate(); showToast('Target reached!'); }
