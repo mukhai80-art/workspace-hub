@@ -340,6 +340,8 @@ dialog.modal { inset:0; margin:auto; } dialog.modal[open] { display:block; } dia
 .plan-budget .row { flex-wrap:wrap; gap:6px; }
 .plan-budget h3 { font-size:15px; }
 .budget-item { padding:10px 0; font-size:14px; }
+.plan-actions { display:flex; margin-left:auto; gap:2px; }
+.plan-actions button:last-child:is(:hover,:focus-visible) { color:var(--danger); }
 .budget-head { display:flex; align-items:center; gap:10px; }
 .budget-item .bar { height:6px; margin:6px 0; }
 .budget-item .soft { padding:7px 12px; font-size:13px; }
@@ -2901,7 +2903,8 @@ function showReasonInput() {
             const done = d.status === 'settled', late = !done && d.dueDate && d.dueDate < today, pos = waiting.indexOf(d);
             return `<section class="card ${done ? 'faded' : ''}"><div class="item flat">${badge(KINDS[d.type][1])}<div class="grow"><b>${esc(d.name)}</b><small class="${late ? 'danger' : ''}">${KINDS[d.type][0]}${done ? ' · Done' : d.dueDate ? (late ? ' · Late · ' : ' · Due ') + fmt(d.dueDate) : ''}</small></div>`
               + (done ? '' : (pos > 0 ? iconBtn('up', 'Move up', `movePlan('${d.id}',-1)`) : '') + (pos < waiting.length - 1 ? iconBtn('down', 'Move down', `movePlan('${d.id}',1)`) : ''))
-              + iconBtn('edit', 'Edit plan', `plan('${d.id}')`) + '</div>'
+              + '<div class="plan-actions">' + iconBtn('edit', 'Edit plan', `plan('${d.id}')`)
+              + iconBtn('trash', 'Delete plan', `deletePlan('${d.id}')`) + '</div></div>'
               + planProgress(d, done) + planBudget(d, done) + '</section>';
           }).join('') || card('Plan something', empty('Shopping', 'Add something you want to buy or an event you are saving for.'))) + '</div>';
       }
@@ -2942,7 +2945,10 @@ function showReasonInput() {
               <div class="budget-head">
                 ${checkBtn(item.done, `Money.togglePlanItem(${ids})`, 'Done: ' + item.name, true)}
                 <span class="grow">${esc(item.name)}</span><b>${rm(item.v)}</b>
-                ${iconBtn('edit', 'Edit item', `editPlanItem(${ids})`)}
+                <div class="plan-actions">
+                  ${iconBtn('edit', 'Edit item', `editPlanItem(${ids})`)}
+                  ${iconBtn('trash', 'Delete item', `deletePlanItem(${ids})`)}
+                </div>
               </div>
               ${bar(saved / item.v)}
               <div class="row">
