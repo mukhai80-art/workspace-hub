@@ -330,6 +330,16 @@ dialog.modal { inset:0; margin:auto; } dialog.modal[open] { display:block; } dia
 .goal-status { display:flex; align-items:center; gap:18px; margin-top:18px; }
 .goal-meter { position:relative; display:grid; place-items:center; flex:none; width:clamp(84px,30cqi,116px); aspect-ratio:1; color:var(--accent); font-size:clamp(18px,6cqi,25px); font-variant-numeric:tabular-nums; }
 .goal-meter svg { position:absolute; width:100%; height:100%; transform:rotate(-90deg); fill:none; stroke:var(--track); stroke-width:9; }
+.plan-progress { display:flex; align-items:center; gap:18px; padding-top:16px; margin-top:12px; border-top:1px solid var(--line2); }
+.plan-progress .goal-meter { width:88px; font-size:19px; }
+.plan-progress .grow { display:grid; gap:4px; font-variant-numeric:tabular-nums; }
+.plan-progress strong { font-size:20px; }
+.plan-progress .buttons { margin-left:auto; }
+@media (max-width:760px) {
+  .plan-progress { flex-wrap:wrap; gap:12px; }
+  .plan-progress .buttons { width:100%; }
+  .plan-progress .btn { flex:auto; }
+}
 .goal-meter .arc { stroke:var(--bar); stroke-linecap:round; }
 .goal .subs { min-width:0; margin:0; padding-top:14px; gap:0; grid-template-columns:minmax(0,1fr); }
 .goal .subs h3 { color:var(--muted); margin-bottom:6px; font-size:14px; }
@@ -2815,9 +2825,46 @@ function showReasonInput() {
             const done = d.status === 'settled', late = !done && d.dueDate && d.dueDate < today, pos = waiting.indexOf(d);
             return `<section class="card ${done ? 'faded' : ''}"><div class="item flat">${badge(KINDS[d.type][1])}<div class="grow"><b>${esc(d.name)}</b><small class="${late ? 'danger' : ''}">${KINDS[d.type][0]}${done ? ' · Done' : d.dueDate ? (late ? ' · Late · ' : ' · Due ') + fmt(d.dueDate) : ''}</small></div>`
               + (done ? '' : (pos > 0 ? iconBtn('up', 'Move up', `movePlan('${d.id}',-1)`) : '') + (pos < waiting.length - 1 ? iconBtn('down', 'Move down', `movePlan('${d.id}',1)`) : ''))
-              + iconBtn('edit', 'Edit plan', `plan('${d.id}')`) + '</div>' + bar(d.amount ? d.saved / d.amount : 0) + row(`<b>${rmPlain(d.saved)} saved</b>`, `<small>of ${rmPlain(d.amount)}</small>`)
-              + `<div class="buttons gap">${d.type === 'debt' ? btn('Move to Debts', `moveDebt('${d.id}')`, 'primary') : btn(done ? 'Reopen' : d.type === 'wishlist' ? 'Mark bought' : 'Mark done', `togglePlan('${d.id}')`)}</div></section>`;
+              + iconBtn('edit', 'Edit plan', `plan('${d.id}')`) + '</div>'
+              + planProgress(d, done) + '</section>';
           }).join('') || card('Plan something', empty('Shopping', 'Add something you want to buy or an event you are saving for.'))) + '</div>';
+      }
+      const planSen = value => Math.round(value * 100);
+      function planProgress(d, done) {
+        const target = planSen(d.amount), saved = planSen(d.saved), remaining = Math.max(0, target - saved);
+        if (d.type === 'debt') return bar(target ? saved / target : 0)
+          + row(`<b>${rm(saved)} saved</b>`, `<small>of ${rm(target)}</small>`)
+          + `<div class="buttons gap">${btn('Move to Debts', `moveDebt('${d.id}')`, 'primary')}</div>`;
+        const addButton = !done && remaining ? btn('+ Add savings', `addPlanSavings('${d.id}')`, 'primary') : '';
+        const status = done ? 'Reopen' : d.type === 'wishlist' ? 'Mark bought' : 'Mark done';
+        return `<div class="plan-progress">
+          ${progressRing(d.name, saved, target)}
+          <div class="grow"><strong>${rm(saved)} saved</strong><small>Target · ${rm(target)}</small>
+            <b>${remaining ? rm(remaining) + ' left' : 'Target reached'}</b></div>
+          <div class="buttons">${addButton}${btn(status, `togglePlan('${d.id}')`)}</div>
+        </div>`;
+      }
+      function addPlanSavings(id) {
+        const d = debtsList.find(x => x.id === id && x.status === 'inprogress' && x.type !== 'debt');
+        if (!d) return;
+        const target = planSen(d.amount), saved = planSen(d.saved), remaining = target - saved;
+        if (remaining <= 0) return;
+        modal('Add savings', `<div class="box"><b>${esc(d.name)}</b><small>${rm(saved)} saved · ${rm(remaining)} left</small></div>`
+          + amount(null, 'Amount to add (RM)')
+          + '<small>This updates only this plan. Account balances and total Savings stay the same.</small>', ({ v }) => {
+          const current = debtsList.find(x => x.id === id);
+          if (!current || current.status !== 'inprogress' || current.type !== d.type || planSen(current.amount) !== target || planSen(current.saved) !== saved)
+            return showNotice('This plan changed. Reopen it to check the latest amount.');
+          if (!Number.isSafeInteger(v) || v <= 0 || v > remaining) return showNotice('Enter an amount up to ' + rm(remaining) + '.');
+          current.saved = (saved + v) / 100;
+          $('#moneyDlg').close();
+          savePlans();
+          if (v === remaining) celebrate();
+          showToast(v === remaining ? 'Target reached!' : rm(v) + ' added to ' + current.name);
+        }, 'Add savings');
+        const input = $('#moneyDlg [name=v]');
+        input.max = rmValue(remaining);
+        input.focus();
       }
       function plan(id) {
         const d = debtsList.find(x => x.id === id) || { type: 'wishlist', saved: 0 };
@@ -2858,7 +2905,7 @@ function showReasonInput() {
         savePlans(); showToast('Moved to Debts');
       }
 
-      return { render, go, open, move, editShift, editToday, balances, useOldBalances, spend, removeLog, entry, otherPlace, moveSavings, placeTotals, editGoal, grabGoal, debt, deleteDebt, pay, bill, deleteBill, plan, deletePlan, togglePlan, movePlan, moveDebt, monthInfo, rm, saved, dueBills, repeating, startingSoon, billDue, billTone, billWhen, payBtn };
+      return { render, go, open, move, editShift, editToday, balances, useOldBalances, spend, removeLog, entry, otherPlace, moveSavings, placeTotals, editGoal, grabGoal, debt, deleteDebt, pay, bill, deleteBill, plan, addPlanSavings, deletePlan, togglePlan, movePlan, moveDebt, monthInfo, rm, saved, dueBills, repeating, startingSoon, billDue, billTone, billWhen, payBtn };
     })();
 
 // ===================================================================
@@ -3479,20 +3526,25 @@ function toggleNoteCheckbox(noteId, checkboxEl) {
       el('masteredGoalsContainer').hidden = !isMasteredDrawerOpen;
       el('masteredGoalsContainer').innerHTML = done.map(g => renderSingleGoalCard(g, true)).join('');
     }
-    function renderSingleGoalCard(g, mastered) {
-      const done = g.subskills.filter(s => s.completed).length, tint = GOAL_TINT[g.category.toLowerCase()], id = g.id;
-      const tool = (name, label, action) => `<button type="button" class="icon-btn" aria-label="${label}" title="${label}" onclick="${action}">${icon(name)}</button>`;
-      const total = g.subskills.length;
-      const percent = total ? Math.round(done * 100 / total) : 0;
-      return `<section class="card goal"><div class="goal-layout"><div class="goal-summary"><div class="line"><span class="pill ${tint ? 'b-' + tint : ''}">${escapeHtml(g.category)}</span><span class="grow"></span>${mastered ? tool('undo', 'Reopen goal', `reopenGoal('${id}')`) : ''}${tool('edit', 'Edit goal', `openGoalModal('${id}')`)}${tool('trash', 'Delete goal', `deleteGoalCard('${id}')`)}</div>
-        <div class="goal-status">
-          <div class="goal-meter" role="progressbar" aria-label="${escapeHtml(g.title)}" aria-valuenow="${percent}">
+    function progressRing(label, value, total) {
+      const done = Math.max(0, Math.min(value, total));
+      const percent = !total ? 0 : done === total ? 100 : Math.min(99, Math.round(done * 100 / total));
+      return `<div class="goal-meter" role="progressbar" aria-label="${escapeHtml(label)}" aria-valuenow="${percent}">
             <svg viewBox="0 0 100 100" aria-hidden="true">
               <circle cx="50" cy="50" r="44"/>
               ${done ? `<circle class="arc" cx="50" cy="50" r="44" pathLength="100" stroke-dasharray="${100 * done / total} 100"/>` : ''}
             </svg>
             <b>${percent}%</b>
-          </div>
+          </div>`;
+    }
+    function renderSingleGoalCard(g, mastered) {
+      const done = g.subskills.filter(s => s.completed).length, tint = GOAL_TINT[g.category.toLowerCase()], id = g.id;
+      const tool = (name, label, action) => `<button type="button" class="icon-btn" aria-label="${label}" title="${label}" onclick="${action}">${icon(name)}</button>`;
+      const total = g.subskills.length;
+
+      return `<section class="card goal"><div class="goal-layout"><div class="goal-summary"><div class="line"><span class="pill ${tint ? 'b-' + tint : ''}">${escapeHtml(g.category)}</span><span class="grow"></span>${mastered ? tool('undo', 'Reopen goal', `reopenGoal('${id}')`) : ''}${tool('edit', 'Edit goal', `openGoalModal('${id}')`)}${tool('trash', 'Delete goal', `deleteGoalCard('${id}')`)}</div>
+        <div class="goal-status">
+          ${progressRing(g.title, done, total)}
           <div class="grow"><h2>${escapeHtml(g.title)}</h2><small>${total ? done + ' of ' + plural(total, 'level') + ' done' : 'Add your first level'}</small></div>
         </div></div>
         <div class="subs"><h3>Levels</h3>${g.subskills.map((s, i) => `<div class="subtask ${s.completed ? 'done' : ''}"><div class="line">${checkBtn(s.completed, `toggleSubskillCheck('${id}',${i})`, 'Done: ' + s.name, true)}<input type="text" class="bare" value="${escapeHtml(s.name)}" aria-label="Level ${i + 1}" onchange="updateGoalSubskillTitleInline('${id}',${i},this.value)">${s.remark ? '' : tool('chat', 'Add remark', `showRemark('goal-rem-${id}-${i}')`)}${tool('close', 'Delete level', `deleteGoalSubskillInline('${id}',${i})`)}</div><input type="text" id="goal-rem-${id}-${i}" class="bare remark" value="${escapeHtml(s.remark)}" placeholder="Add a remark" aria-label="Level remark" ${s.remark ? '' : 'hidden'} onchange="updateGoalSubskillRemarkInline('${id}',${i},this.value)" onblur="if(!this.value.trim()) this.hidden = true"></div>`).join('')}
