@@ -339,7 +339,10 @@ dialog.modal { inset:0; margin:auto; } dialog.modal[open] { display:block; } dia
 .plan-budget { margin-top:16px; padding-top:12px; border-top:1px solid var(--line2); }
 .plan-budget .row { flex-wrap:wrap; gap:6px; }
 .plan-budget h3 { font-size:15px; }
-.budget-item { display:flex; align-items:center; gap:10px; padding:5px 0; font-size:14px; }
+.budget-item { padding:10px 0; font-size:14px; }
+.budget-head { display:flex; align-items:center; gap:10px; }
+.budget-item .bar { height:6px; margin:6px 0; }
+.budget-item .soft { padding:7px 12px; font-size:13px; }
 .budget-item + .budget-item { border-top:1px solid var(--line2); }
 .budget-item .check.on + span { color:var(--muted); text-decoration:line-through; }
 .budget-total { background:var(--field); padding:12px; margin-top:6px; border-radius:10px; font-size:14px; color:var(--muted); }
@@ -872,7 +875,7 @@ dialog.modal { width:min(440px,calc(100% - 24px)); }
         money: { gxbank: num(obj(obj(d).money).gxbank), cash: num(obj(obj(d).money).cash), lastUpdated: str(obj(obj(d).money).lastUpdated) },
         items: withIds(obj(d).items, i => ({
           type: ['debt', 'wishlist', 'program'].includes(i.type) ? i.type : 'debt', name: str(i.name), amount: num(i.amount), saved: num(i.saved), locations: planLocations(i),
-          items: withIds(i.items, x => ({ name:str(x.name), v:num(x.v), done:x.done === true })).filter(x => Number.isSafeInteger(x.v) && x.v > 0),
+          items: withIds(i.items, x => ({ name:str(x.name), v:num(x.v), savedSen:Math.max(0, Math.min(num(x.v), Math.round(num(x.savedSen)))), done:x.done === true })).filter(x => Number.isSafeInteger(x.v) && x.v > 0),
           dueDate: day(i.dueDate), priority: num(i.priority), status: i.status === 'settled' ? 'settled' : 'inprogress'
         }))
       }),
@@ -2929,15 +2932,25 @@ function showReasonInput() {
           ${row('<h3>Budget breakdown</h3>', addItem)}
           ${items.map(item => {
             const ids = `'${plan.id}','${item.id}'`;
+            const saved = item.savedSen || 0, remaining = item.v - saved;
+            const canAdd = !done && !item.done && remaining > 0 && planSen(plan.saved) < planSen(plan.amount);
             return `<div class="budget-item">
-              ${checkBtn(item.done, `Money.togglePlanItem(${ids})`, 'Done: ' + item.name, true)}
-              <span class="grow">${esc(item.name)}</span><b>${rm(item.v)}</b>
-              ${iconBtn('edit', 'Edit item', `editPlanItem(${ids})`)}
+              <div class="budget-head">
+                ${checkBtn(item.done, `Money.togglePlanItem(${ids})`, 'Done: ' + item.name, true)}
+                <span class="grow">${esc(item.name)}</span><b>${rm(item.v)}</b>
+                ${iconBtn('edit', 'Edit item', `editPlanItem(${ids})`)}
+              </div>
+              ${bar(saved / item.v)}
+              <div class="row">
+                <small>${rm(saved)} saved · ${remaining ? rm(remaining) + ' left' : 'Fully saved'}</small>
+                ${canAdd ? btn('+ Add savings', `addPlanSavings(${ids})`) : ''}
+              </div>
             </div>`;
           }).join('')}
           ${items.length ? `<div class="row budget-total"><b>${rm(allocated)} allocated</b><span class="${left < 0 ? 'danger' : ''}">${summary}</span></div>` : ''}
         </div>`;
       }
+      const itemSavings = plan => (plan.items || []).reduce((total, item) => total + (item.savedSen || 0), 0);
       function editPlanItem(id, itemId) {
         const plan = debtsList.find(d => d.id === id);
         if (!plan) return;
@@ -2950,15 +2963,20 @@ function showReasonInput() {
           `<div class="box"><b>${esc(plan.name)}</b><small>${hint}</small></div>`
           + field('Item name', 'name', item?.name || '', 'text maxlength=80')
           + amount(item?.v, 'Budget (RM)')
-          + '<small>These items describe your budget. They leave your target, savings and balances unchanged.</small>',
-          ({ name, v }) => {
+          + (plan.saved ? field('From existing plan savings (RM)', 'assigned', rmValue(item?.savedSen || 0))
+            + '<small>Assign money already saved for this plan. Use Add savings for new money.</small>' : ''),
+          ({ name, v, assigned = 0 }) => {
             const current = debtsList.find(d => d.id === id);
             if (!current || current.type === 'debt' || (item && !same(item, current.items?.find(x => x.id === itemId))))
               return showNotice('This plan changed. Reopen it to check the latest details.');
             if (!name.trim()) return showNotice('Enter an item name.');
+            const availableSavings = planSen(current.saved) - itemSavings(current) + (item?.savedSen || 0);
+            if (assigned > Math.min(availableSavings, v))
+              return showNotice('You can assign up to ' + rm(Math.min(availableSavings, v)) + ' from existing savings.');
+            const values = { name:name.trim(), v, savedSen:assigned };
             current.items ||= [];
-            if (item) Object.assign(current.items.find(x => x.id === itemId), { name:name.trim(), v });
-            else current.items.push({ id:crypto.randomUUID(), name:name.trim(), v, done:false });
+            if (item) Object.assign(current.items.find(x => x.id === itemId), values);
+            else current.items.push({ id:crypto.randomUUID(), ...values, done:false });
             $('#moneyDlg').close();
             savePlans();
           }, item ? 'Save item' : 'Add item',
@@ -2971,33 +2989,42 @@ function showReasonInput() {
         savePlans();
       }
       async function deletePlanItem(id, itemId) {
-        if (!await askDelete('Remove this item from the budget?')) return;
+        if (!await askDelete('Remove this item from the budget? Any savings will stay in the plan.')) return;
         const plan = debtsList.find(d => d.id === id);
         if (!plan?.items) return;
         plan.items = plan.items.filter(x => x.id !== itemId);
         $('#moneyDlg').close();
         savePlans();
       }
-      function addPlanSavings(id) {
+      function addPlanSavings(id, itemId) {
         const d = debtsList.find(x => x.id === id && x.status === 'inprogress' && x.type !== 'debt');
         if (!d) return;
-        const target = planSen(d.amount), saved = planSen(d.saved), remaining = target - saved;
+        const item = itemId && d.items?.find(x => x.id === itemId);
+        if (itemId && (!item || item.done)) return;
+        const target = planSen(d.amount), saved = planSen(d.saved);
+        const itemSaved = item?.savedSen || 0;
+        const remaining = item ? Math.min(target - saved, item.v - itemSaved) : target - saved;
         if (remaining <= 0) return;
-        modal('Add savings', `<div class="box"><b>${esc(d.name)}</b><small>${rm(saved)} saved · ${rm(remaining)} left</small></div>`
+        const itemInfo = item ? `<b>${esc(item.name)}</b><small>${rm(itemSaved)} saved · ${rm(item.v - itemSaved)} left</small>` : '';
+        modal('Add savings', `<div class="box">${itemInfo}<b>${esc(d.name)}</b><small>${rm(saved)} saved · ${rm(target - saved)} left</small></div>`
           + amount(null, 'Amount to add (RM)') + progressPicker(), ({ v, location }) => {
           const current = debtsList.find(x => x.id === id);
           if (!current || current.status !== 'inprogress' || current.type !== d.type || planSen(current.amount) !== target || planSen(current.saved) !== saved)
             return showNotice('This plan changed. Reopen it to check the latest amount.');
           if (!Number.isSafeInteger(v) || v <= 0 || v > remaining) return showNotice('Enter an amount up to ' + rm(remaining) + '.');
           if (!progressPlaces.includes(location)) return;
+          const currentItem = current.items?.find(x => x.id === itemId);
+          if (item && !same(item, currentItem)) return showNotice('This item changed. Reopen it to check the latest amount.');
           const locations = planLocations(current);
           locations[location] = (locations[location] || 0) + v;
           current.locations = locations;
+          // Item savings are part of the plan total, recorded once at the plan level.
+          if (item) currentItem.savedSen = itemSaved + v;
           current.saved = (saved + v) / 100;
           $('#moneyDlg').close();
           savePlans();
           if (v === remaining) celebrate();
-          showToast(v === remaining ? 'Target reached!' : rm(v) + ' added to ' + current.name);
+          showToast(saved + v === target ? 'Target reached!' : rm(v) + ' added to ' + (item || current).name);
         }, 'Add savings');
         const input = $('#moneyDlg [name=v]');
         input.max = rmValue(remaining);
@@ -3014,6 +3041,8 @@ function showReasonInput() {
           const values = { type: o.type, name: o.name.trim(), amount: o.v / 100, saved: o.s / 100, dueDate: o.dueDate };
           const now = debtsList.find(x => x.id === id);
           if (id && !now) return showNotice('This plan was removed on another device.');
+          if (now && itemSavings(now) > o.s)
+            return showNotice('Budget items already have ' + rm(itemSavings(now)) + ' saved. Reduce their assignments first.');
           if (breakdown) {
             if (progressPlaces.reduce((total, key) => total + o[key], 0) > o.s) {
               $('#moneyDlg details').open = true;
