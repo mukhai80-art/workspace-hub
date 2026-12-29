@@ -182,6 +182,7 @@ form { display:grid; gap:14px; }
   .pay-picker option:hover, .pay-picker option:focus { background:var(--hover); }
   .pay-picker option:checked { background:var(--soft); color:var(--soft-text); }
 }
+#moneyApp .hero + .buttons { margin-top:14px; }
 .grid2.finance-today { margin-top:0; }
 .account-list .row { padding:6px 0; font-variant-numeric:tabular-nums; }
 .account-list .row + .row { border-top:1px solid var(--line2); }
@@ -2359,7 +2360,7 @@ function showReasonInput() {
         for (const x of group) need(x && isId(x.id) && Number.isSafeInteger(x.v) && (x.name == null || typeof x.name === 'string') && (!x.debt || isId(x.debt)) && (!x.bill || isId(x.bill)));
       }
       need(o.logs.every(x => x.receivedIn == null || (x.k === 'Grab' && money(x.v) && accountKeys.includes(x.receivedIn) && (x.remark == null || typeof x.remark === 'string'))));
-      need(o.logs.every(x => x.quickSaving == null || (x.quickSaving === true && x.k === 'Savings' && QUICK_SAVINGS.includes(x.place) && !x.moved && x.v > 0)));
+      need(o.logs.every(x => x.quickSaving == null || (x.quickSaving === true && x.k === 'Savings' && typeof x.place === 'string' && x.place.trim() && !x.moved && x.v > 0)));
       need(o.logs.every(x => x.keptIn == null || (x.k === 'Debts' && progressPlaces.includes(x.keptIn))));
       need(o.logs.every(x => x.paidFrom == null || (accountKeys.includes(x.paidFrom) && money(x.v) && (SPEND.includes(x.k) || x.quickSaving || x.k === 'Bill'))));
       need(o.logs.every(x => isDate(x.date) && [...SPEND, 'Grab', 'Savings', 'Bill', 'Debts'].includes(x.k)));
@@ -2459,15 +2460,16 @@ function showReasonInput() {
         }
       }
       // A quick deposit uses one savings log for both the budget and the destination.
-      const spendCategory = x => x.quickSaving ? x.place : x.k;
+      const spendingCategories = SPEND.filter(k => !QUICK_SAVINGS.includes(k));
       function monthInfo(m) {
         const a = { ...pocket.months[m] };
         const before = Object.keys(pocket.months).filter(k => k < m && pocket.months[k].Salary != null).sort().pop();
         const salary = a.Salary ?? pocket.months[before]?.Salary ?? 0;
-        const bs = bills(m), logs = pocket.logs.filter(x => x.date.startsWith(m)), spent = logs.filter(x => SPEND.includes(spendCategory(x)));
+        const bs = bills(m), logs = pocket.logs.filter(x => x.date.startsWith(m)), spent = logs.filter(x => SPEND.includes(x.k));
+        const saving = sum(logs.filter(x => x.quickSaving));
         for (const key of accountKeys) a[key] = (a[key] || 0) - (a[key + 'Offset'] || 0) + accountChange(logs, key);
         const grab = sum(logs.filter(x => x.k === 'Grab')), afterBills = salary - sum(bs);
-        return { a, salary, bs, logs, spent, grab, afterBills, left: afterBills - sum(spent) + grab };
+        return { a, salary, bs, logs, spent, saving, grab, afterBills, left: afterBills - sum(spent) - saving + grab };
       }
 
       // --- Saving: every change is made on a copy and checked first ---
@@ -2543,7 +2545,7 @@ function showReasonInput() {
       function charge(k, v, source, extra = {}) {
         if (source === 'none') return add(k, v, extra);
         if (!accountKeys.includes(source)) return false;
-        const available = monthInfo(klDate().slice(0, 7)).a[source];
+        const available = monthInfo((extra.date || klDate()).slice(0, 7)).a[source];
         if (v > available) {
           showNotice(accounts[source] + ' has ' + rm(available) + '. Choose another account or update your balance.');
           return false;
@@ -2560,7 +2562,7 @@ function showReasonInput() {
         const m = tab === 'Month' ? month : today.slice(0, 7), i = monthInfo(m), s = saved();
         const goalBar = bar(s / pocket.goal) + row(`<b>${rm(s)}</b>`, `<small>of ${rm(pocket.goal)}</small>`);
         const showGrab = settings.showGrab || i.grab > 0;
-        const summary = hero('Left ' + (tab === 'Month' && m !== today.slice(0, 7) ? 'in ' + monthName(m) : 'this month'), rm(i.left), money2('Salary', i.salary) + money2('Bills', sum(i.bs)) + money2('Spending', sum(i.spent)) + (showGrab ? money2('Grab', i.grab) : ''));
+        const summary = hero('Left ' + (tab === 'Month' && m !== today.slice(0, 7) ? 'in ' + monthName(m) : 'this month'), rm(i.left), money2('Salary', i.salary) + money2('Bills', sum(i.bs)) + money2('Spending', sum(i.spent)) + money2('Saving', i.saving) + (showGrab ? money2('Grab', i.grab) : ''));
         const held = accountKeys.reduce((t, k) => t + i.a[k], 0);
         const balanceRows = accountKeys.map(k => row(`<span>${accounts[k]}</span>`, `<b>${rm(i.a[k])}</b>`)).join('');
         const balancePanel = `<div class="account-list">${balanceRows}</div><div class="available row"><b>Total available</b><b>${rm(held)}</b></div>`;
@@ -2583,11 +2585,13 @@ function showReasonInput() {
         if (tab === 'Month') {
           const old = moneySituation.gxbank || moneySituation.cash;
           const totalSpent = sum(i.spent);
-          const categories = SPEND.filter(k => QUICK_SPEND.includes(k) || i.spent.some(x => spendCategory(x) === k)).map(k => {
-            const v = sum(i.spent.filter(x => spendCategory(x) === k));
+          const categories = SPEND.filter(k => spendingCategories.includes(k) || i.spent.some(x => x.k === k)).map(k => {
+            const v = sum(i.spent.filter(x => x.k === k));
             return `<div class="category-row">${badge(k)}<div class="grow">${row(k, `<b>${rm(v)}</b>`)}${bar(v / (totalSpent || 1))}</div></div>`;
           }).join('');
-          body = summary + '<div class="grid2 month-overview"><div class="stack">'
+          body = summary
+            + '<div class="buttons">' + btn('+ Add spending', 'monthlyEntry(false)') + btn('+ Add saving', 'monthlyEntry(true)') + '</div>'
+            + '<div class="grid2 month-overview"><div class="stack">'
             + card(icon('wallet') + 'Balances', balancePanel
               + (old ? `<div class="note-box">Your earlier Finance page had GX Bank ${rm(Math.round(moneySituation.gxbank * 100))} and cash ${rm(Math.round(moneySituation.cash * 100))}. ${btn('Use these', 'useOldBalances()', 'link')}</div>` : '')
               + `<div class="projection">${row('Salary after bills', `<b>${rm(i.afterBills)}</b>`)}${row('Total with balances', `<b>${rm(held + i.afterBills)}</b>`)}</div>`, btn('Edit balances', 'balances()', 'link'))
@@ -2716,6 +2720,27 @@ function showReasonInput() {
         if (!commit(db => { setBalances(db, m, { Cash: sen(cash), 'GX Bank': sen(gxbank) }); db.months[m].Salary ??= salary; })) return;
         moneySituation = { gxbank: 0, cash: 0, lastUpdated: '' };
         saveSection('finance'); render(); showToast('Balances copied to ' + monthName(m));
+      }
+      function monthlyEntry(saving) {
+        const m = month, now = klDate(), first = m + '-01', last = dueDate(m, 31);
+        const date = now.startsWith(m) ? now : first;
+        const detail = saving ? placeField('Where are you saving it?', 'place')
+          : `<label>Category<select name="category">${spendingCategories.map(k => `<option>${k}</option>`).join('')}</select></label>
+             <label>Description (optional)<input name="description" maxlength="60" autocomplete="off"></label>`;
+        modal(saving ? 'Add saving' : 'Add spending', amount() + detail
+          + field('Date', 'date', date, `date min="${first}" max="${last}"`)
+          + paymentField(monthInfo(m).a)
+          + `<small>This reduces the budget left for ${monthName(m)}.</small>`, o => {
+          if (!o.date.startsWith(m + '-')) return showNotice('Choose a date in ' + monthName(m) + '.');
+          const extra = { date: o.date };
+          if (saving) {
+            const place = chosenPlace(o, 'place');
+            if (!place) return showNotice('Type the name of the place.');
+            Object.assign(extra, { quickSaving: true, place, name: 'Savings · ' + place });
+          } else if (o.description.trim()) extra.name = o.category + ' · ' + o.description.trim();
+          if (charge(saving ? 'Savings' : o.category, o.v, o.paidFrom, extra))
+            showToast(rm(o.v) + (saving ? ' saved in ' + extra.place : ' spent on ' + o.category));
+        });
       }
       function spend(k) {
         const el = $('#moneyAmount');
@@ -3133,7 +3158,7 @@ function showReasonInput() {
         savePlans(); showToast('Moved to Debts');
       }
 
-      return { render, go, open, move, editShift, editToday, balances, useOldBalances, spend, removeLog, entry, otherPlace, moveSavings, placeTotals, editGoal, grabGoal, debt, deleteDebt, pay, bill, deleteBill, plan, addPlanSavings, editPlanItem, togglePlanItem, deletePlanItem, deletePlan, togglePlan, movePlan, moveDebt, monthInfo, rm, saved, dueBills, repeating, startingSoon, billDue, billTone, billWhen, payBtn };
+      return { render, go, open, move, editShift, editToday, balances, useOldBalances, monthlyEntry, spend, removeLog, entry, otherPlace, moveSavings, placeTotals, editGoal, grabGoal, debt, deleteDebt, pay, bill, deleteBill, plan, addPlanSavings, editPlanItem, togglePlanItem, deletePlanItem, deletePlan, togglePlan, movePlan, moveDebt, monthInfo, rm, saved, dueBills, repeating, startingSoon, billDue, billTone, billWhen, payBtn };
     })();
 
 // ===================================================================
