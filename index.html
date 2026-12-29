@@ -322,6 +322,11 @@ dialog.modal { inset:0; margin:auto; } dialog.modal[open] { display:block; } dia
 .mini { height:26px; border-radius:8px; font-size:12px; color:var(--text); } .mini:hover { background:var(--hover); } .mini.today { box-shadow:0 0 0 2px var(--bar); }
 .date { width:46px; text-align:center; flex:none; } .date b { font-size:18px; display:block; line-height:1.2; }
 
+/* Checklist kahwin */
+.wedding .bar { height:6px; }
+.wedding .subs { gap:8px; } .wedding .adder { margin-top:6px; }
+.wedding textarea.bare { resize:none; field-sizing:content; line-height:1.45; }
+
 /* Goals and habits */
 .cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr)); gap:18px; align-items:start; }
 #view-goals .cards { grid-template-columns:repeat(auto-fit,minmax(min(385px,100%),1fr)); }
@@ -560,6 +565,7 @@ dialog.modal { width:min(440px,calc(100% - 24px)); }
       <button type="button" id="tab-gym" onclick="navigateTo('gym')"><i data-i="calendar"></i>Tracker</button>
       <button type="button" id="tab-goals" onclick="navigateTo('goals')"><i data-i="Savings"></i>Goals</button>
       <button type="button" id="tab-habits" onclick="navigateTo('habits')"><i data-i="habit"></i>Habits</button>
+      <button type="button" id="tab-wedding" onclick="navigateTo('wedding')"><i data-i="Family"></i>Kahwin</button>
       <button type="button" id="tab-finance" onclick="navigateTo('finance')"><i data-i="wallet"></i>Finance<span class="count-dot" id="dueBills" hidden></span></button>
     </nav>
     <div class="buttons">
@@ -665,6 +671,12 @@ dialog.modal { width:min(440px,calc(100% - 24px)); }
       <div class="heading"><h1>Habits</h1><button type="button" class="btn soft" onclick="openHabitSettings()">Edit habits</button></div>
       <div id="habitsHero"></div>
       <div id="dailyHabitList" class="cards" style="margin-top:20px"></div>
+    </section>
+
+    <section id="view-wedding" class="view">
+      <div class="heading"><div><h1>Checklist kahwin</h1><p class="muted"><em>Bismillah, may Allah ease everything!</em></p></div></div>
+      <div id="weddingHero"></div>
+      <div id="weddingList" class="cards" style="margin-top:20px"></div>
     </section>
 
     <section id="view-finance" class="view"><div id="moneyApp"></div></section>
@@ -816,6 +828,7 @@ dialog.modal { width:min(440px,calc(100% - 24px)); }
     let currentMonth = systemDate.getMonth();
     let activeDateStr = '';
     let globalHabitData = {};
+    let weddingItems = [];
 
         // ===================================================================
     // 1. THEME & SETTINGS
@@ -833,6 +846,19 @@ dialog.modal { width:min(440px,calc(100% - 24px)); }
     const SDK = 'https://www.gstatic.com/firebasejs/13.5.1/firebase-';
     const DEFAULT_LISTS = ['My Tasks', 'Work', 'Personal'];
     const DEFAULT_HABITS = ['Drink 2L Water', 'Read 10 Pages', 'Stretch / Meditate'];
+    // Checklist kahwin: [section id, when, title, starting items]
+    const WEDDING = [
+      ['m12', '12 bulan sebelum', 'Start planning!', ['Set wedding budget', 'Confirm tarikh nikah & majlis', 'Decide wedding theme and colour palette', 'Survey wedding venue', 'Prepare guest list', 'Create wedding moodboard', 'Start saving for the wedding']],
+      ['m10', '10–11 bulan sebelum', 'Book your vendors', ['Book photographer & videographer', 'Book MUA', 'Book pelamin & decorator', 'Survey and book catering', 'Book wedding outfit', 'Survey doorgifts', 'Start vendor payment tracker']],
+      ['m8', '8–9 bulan sebelum', 'Details & preparation', ['Finalise wedding theme', 'Plan hantaran', 'Survey wedding rings', 'Decide invitation design', 'Survey henna designs', "Plan bridesmaids' outfits", 'Start planning wedding playlist', 'Check vendor payment deadlines']],
+      ['m6', '6–7 bulan sebelum', 'Outfit & wedding details', ['Finalise baju nikah & reception', 'Arrange outfit fitting', 'Finalise hantaran items', 'Decide doorgift', 'Confirm family outfits', 'Finalise wedding decoration', 'Prepare wedding invitation wording']],
+      ['m4', '4–5 bulan sebelum', 'Dokumen & urusan nikah', ['Check syarat permohonan nikah', 'Prepare dokumen yang diperlukan', 'Check wali & saksi arrangements', 'Plan HIV screening', 'Prepare SPPIM application', 'Confirm all wedding vendors', 'Review overall wedding budget']],
+      ['m2', '2–3 bulan sebelum', 'Almost there!', ['Complete borang nikah', 'Distribute wedding invitations', 'Finalise guest count', 'Confirm catering quantity', 'Finalise wedding day itinerary', 'Confirm doorgift quantity', 'Settle outstanding vendor payments', 'Final outfit fitting']],
+      ['m1', 'Sebulan sebelum', 'Final checking', ['Follow up dengan semua vendors', 'Confirm vendor arrival time', 'Prepare payment envelopes', 'Prepare emergency bridal kit', 'Confirm tugas family & bridesmaids', 'Double check dokumen nikah', 'Finalise seating arrangement', 'Prepare barang-barang untuk wedding day']],
+      ['w1', 'Seminggu sebelum', 'Take a deep breath!', ['Collect baju nikah & reception', 'Collect hantaran', 'Confirm semua vendors', 'Pack personal essentials', 'Prepare barang untuk dibawa ke venue', 'Get enough rest', 'Spend time with family besar']],
+      ['day', 'The wedding day', "It's finally your big day!", ['Jangan skip breakfast', 'Make sure dokumen nikah ready', 'Check cincin & hantaran']]
+    ];
+    const weddingStart = () => WEDDING.flatMap(([group, , , titles]) => titles.map((title, i) => ({ id: group + '-' + (i + 1), group, title, done: false })));
     const THEMES = ['light', 'blue', 'pink', 'sand', 'dark', 'midnight', 'plum', 'auto'];
 
     // --- Cleaning: every record (cloud, cache or imported file) passes through here ---
@@ -877,7 +903,9 @@ dialog.modal { width:min(440px,calc(100% - 24px)); }
         title: str(g.title), category: str(g.category) || 'General',
         subskills: arr(g.subskills).map(obj).map(s => ({ name: str(s.name), remark: str(s.remark), completed: s.completed === true }))
       })),
-      habits: d => ({ list: names(obj(d).list), log: dated(obj(d).log, v => obj(typeof v === 'string' ? {} : v)) }),
+      habits: d => ({ list: names(obj(d).list), log: dated(obj(d).log, v => obj(typeof v === 'string' ? {} : v)),
+        // Checklist kahwin is kept in this record, so the database rules stay as they are
+        wedding: withIds(Array.isArray(obj(d).wedding) ? d.wedding : weddingStart(), w => ({ group: WEDDING.some(g => g[0] === w.group) ? w.group : 'm12', title: str(w.title), done: w.done === true })) }),
       finance: d => ({
         money: { gxbank: num(obj(obj(d).money).gxbank), cash: num(obj(obj(d).money).cash), lastUpdated: str(obj(obj(d).money).lastUpdated) },
         items: withIds(obj(d).items, i => ({
@@ -897,11 +925,11 @@ dialog.modal { width:min(440px,calc(100% - 24px)); }
     // --- Between the app's variables and saved records ---
     const READ = {
       tasks: () => ({ lists: taskLists, items: tasks }), notes: () => notes, gym: () => trackerData, goals: () => goals,
-      habits: () => ({ list: habitList, log: globalHabitData }), finance: () => ({ money: moneySituation, items: debtsList }), pocket: () => pocket, settings: () => settings
+      habits: () => ({ list: habitList, log: globalHabitData, wedding: weddingItems }), finance: () => ({ money: moneySituation, items: debtsList }), pocket: () => pocket, settings: () => settings
     };
     const WRITE = {
       tasks: d => { taskLists = d.lists; tasks = d.items; }, notes: d => { notes = d; }, gym: d => { trackerData = d; }, goals: d => { goals = d; },
-      habits: d => { habitList = d.list; globalHabitData = d.log; }, finance: d => { moneySituation = d.money; debtsList = d.items; }, pocket: d => { pocket = d; }, settings: d => { settings = d; }
+      habits: d => { habitList = d.list; globalHabitData = d.log; weddingItems = d.wedding; }, finance: d => { moneySituation = d.money; debtsList = d.items; }, pocket: d => { pocket = d; }, settings: d => { settings = d; }
     };
     const readJson = name => JSON.stringify(CLEAN[name](READ[name]()));
 
@@ -998,10 +1026,16 @@ dialog.modal { width:min(440px,calc(100% - 24px)); }
     }
     const isDirty = name => readJson(name) !== sync[name].base;
 
+    // A device still on an older version of this page saves habits without the wedding checklist: keep ours
+    function readRemote(name, payload) {
+      const d = JSON.parse(payload);
+      if (name === 'habits' && d && !Array.isArray(d.wedding)) d.wedding = JSON.parse(sync[name].base).wedding;
+      return JSON.stringify(CLEAN[name](d));
+    }
     function takeRemote(name, rev, payload) {
       const s = sync[name];
       if (rev <= s.rev) return false;
-      const theirs = JSON.stringify(CLEAN[name](JSON.parse(payload)));
+      const theirs = readRemote(name, payload);
       const mine = readJson(name), next = mergeSection(name, s.base, mine, theirs);
       s.base = theirs; s.rev = rev;
       if (next !== mine) WRITE[name](JSON.parse(next));
@@ -1020,7 +1054,7 @@ dialog.modal { width:min(440px,calc(100% - 24px)); }
       try {
         const done = await F.runTransaction(store, async tx => {
           const cur = await tx.get(ref), c = cur.exists() ? cur.data() : null, rev = c ? c.revision : 0;
-          const payload = c && rev !== s.rev ? mergeSection(name, s.base, mine, JSON.stringify(CLEAN[name](JSON.parse(c.payload)))) : mine;
+          const payload = c && rev !== s.rev ? mergeSection(name, s.base, mine, readRemote(name, c.payload)) : mine;
           if (new Blob([payload]).size >= 950000) throw Error('limit');
           tx.set(ref, { payload, revision: rev + 1 });
           return { payload, rev: rev + 1 };
@@ -1188,7 +1222,7 @@ dialog.modal { width:min(440px,calc(100% - 24px)); }
 
     // --- Redraw, without interrupting someone who is typing ---
     let redrawWaiting = false;
-    const typingInList = () => { const e = document.activeElement; return Boolean(e && e.matches('input[type=text], input[type=number], textarea') && e.closest('#taskListContainer, #completedTasksContainer, #goalsContainer, #masteredGoalsContainer, #moneyApp')); };
+    const typingInList = () => { const e = document.activeElement; return Boolean(e && e.matches('input[type=text], input[type=number], textarea') && e.closest('#taskListContainer, #completedTasksContainer, #goalsContainer, #masteredGoalsContainer, #weddingList, #moneyApp')); };
     function refreshUI(force) {
       if (!force && typingInList()) { redrawWaiting = true; return; }
       redrawWaiting = false;
@@ -3518,13 +3552,13 @@ function toggleNoteCheckbox(noteId, checkboxEl) {
       el('syncText').textContent = text;
       el('syncDot').className = state || 'ready';
     }
-    function updateAllUI() { renderTasks(); renderNotes(); render(); renderGoals(); renderHabitTracker(); Money.render(); renderHome(); }
+    function updateAllUI() { renderTasks(); renderNotes(); render(); renderGoals(); renderHabitTracker(); renderWedding(); Money.render(); renderHome(); }
 
     function navigateTo(section) {
       activeSection = section;
       document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + section));
       document.querySelectorAll('nav button').forEach(b => { const on = b.id === 'tab-' + section; b.classList.toggle('active', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
-      ({ home: renderHome, tasks: renderTasks, notes: renderNotes, gym: render, goals: renderGoals, habits: renderHabitTracker, finance: () => Money.render() })[section]();
+      ({ home: renderHome, tasks: renderTasks, notes: renderNotes, gym: render, goals: renderGoals, habits: renderHabitTracker, wedding: renderWedding, finance: () => Money.render() })[section]();
       window.scrollTo(0, 0);
     }
 
@@ -3824,6 +3858,53 @@ function toggleNoteCheckbox(noteId, checkboxEl) {
     }
     function renderHabitSettingsList() {
       el('habitSettingsList').innerHTML = tempHabitEditList.map((h, i) => `<div class="box line"><input type="text" class="bare" value="${escapeHtml(h)}" aria-label="Habit ${i + 1}" onchange="updateCustomHabit(${i}, this.value)">${removeBtn(`removeCustomHabit(${i})`)}</div>`).join('') || '<small>No habits yet.</small>';
+    }
+
+    // --- Checklist kahwin (saved with the habits record) ---
+    function renderWedding() {
+      const done = weddingItems.filter(w => w.done).length, total = weddingItems.length;
+      const next = WEDDING.find(g => weddingItems.some(w => w.group === g[0] && !w.done));
+      el('weddingHero').innerHTML = hero('Done', done + ' of ' + total, metric('Progress', (total ? Math.floor(100 * done / total) : 0) + '%') + metric('Next', next ? next[1] : total ? 'All done' : 'No items'));
+      el('weddingList').innerHTML = WEDDING.map(([group, when, title]) => {
+        const items = weddingItems.filter(w => w.group === group), ticked = items.filter(w => w.done).length;
+        return `<section class="card wedding">${row(`<div class="grow"><h2>${escapeHtml(when)}</h2><small>${escapeHtml(title)}</small></div>`, `<span class="pill ${items.length && ticked === items.length ? 'b-green' : ''}">${ticked} of ${items.length}</span>`)}${bar(ticked / (items.length || 1))}
+          <div class="subs">${items.map(w => `<div class="subtask ${w.done ? 'done' : ''}"><div class="line">${checkBtn(w.done, `toggleWedding('${w.id}')`, 'Done: ' + w.title)}<textarea class="bare" rows="1" aria-label="Item" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}" oninput="fitWedding(this)" onchange="renameWedding('${w.id}',this)">${escapeHtml(w.title)}</textarea>${removeBtn(`deleteWedding('${w.id}')`)}</div></div>`).join('')}
+          <form class="adder" onsubmit="event.preventDefault();addWedding('${group}',this.elements.entry)"><input type="text" name="entry" class="input" placeholder="Add item" aria-label="Add item to ${escapeHtml(when)}" autocomplete="off"><button type="submit" class="btn soft">Add</button></form></div></section>`;
+      }).join('');
+      el('weddingList').querySelectorAll('textarea').forEach(fitWedding);
+    }
+    function saveWedding() { saveSection('habits'); renderWedding(); }
+    function toggleWedding(id) {
+      const w = weddingItems.find(x => x.id === id);
+      if (!w) return;
+      w.done = !w.done;
+      saveWedding();
+      if (w.done && weddingItems.filter(x => x.group === w.group).every(x => x.done)) celebrate();
+    }
+    function renameWedding(id, field) { // no redraw: it would swallow the tap that ended the typing
+      const w = weddingItems.find(x => x.id === id), title = field.value.replace(/\s+/g, ' ').trim();
+      if (!w) return;
+      if (title) w.title = title;
+      field.value = w.title;
+      fitWedding(field);
+      saveSection('habits');
+    }
+    function fitWedding(field) { // browsers without field-sizing
+      if (CSS.supports('field-sizing', 'content') || !field.offsetParent) return;
+      field.style.height = 'auto'; field.style.height = field.scrollHeight + 'px';
+    }
+    function addWedding(group, input) {
+      const title = input.value.trim();
+      if (!title) return;
+      weddingItems.push({ id: 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), group, title, done: false });
+      saveWedding();
+      el('weddingList').querySelectorAll('.adder input')[WEDDING.findIndex(g => g[0] === group)].focus();
+    }
+    async function deleteWedding(id) {
+      const w = weddingItems.find(x => x.id === id);
+      if (!w || !await askDelete('Delete "' + w.title + '"?')) return;
+      weddingItems = weddingItems.filter(x => x.id !== id);
+      saveWedding();
     }
 
     document.querySelectorAll('[data-i]').forEach(i => { i.outerHTML = icon(i.dataset.i); });
