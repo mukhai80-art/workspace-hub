@@ -349,7 +349,8 @@ dialog.modal { inset:0; margin:auto; } dialog.modal[open] { display:block; } dia
 /* Checklist kahwin */
 .wedding .bar { height:6px; }
 .wedding .subs { gap:8px; } .wedding .adder { margin-top:6px; }
-.wedding textarea.bare { resize:none; field-sizing:content; line-height:1.45; }
+.wedding textarea.bare { resize:none; overflow:hidden; field-sizing:content; line-height:1.45; overflow-wrap:anywhere; }
+.wedding :is(h2, small) textarea.bare { display:block; padding:0; letter-spacing:inherit; }
 
 /* Goals and habits */
 .cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr)); gap:18px; align-items:start; }
@@ -859,7 +860,7 @@ dialog.modal { width:min(440px,calc(100% - 24px)); }
     let currentMonth = systemDate.getMonth();
     let activeDateStr = '';
     let globalHabitData = {};
-    let weddingItems = [];
+    let weddingItems = [], weddingGroups = {};
 
         // ===================================================================
     // 1. THEME & SETTINGS
@@ -923,6 +924,10 @@ dialog.modal { width:min(440px,calc(100% - 24px)); }
       return { day: d >= 1 && d <= 7 ? d : 1, kind, title: str(x.title).trim().slice(0, 80) || PLAN_KINDS[kind], start: clock(x.start), end: clock(x.end) };
     }).sort(planOrder);
     const dated = (map, fn) => Object.fromEntries(Object.keys(obj(map)).filter(day).sort().map(k => [k, fn(map[k])]).filter(x => x[1] != null));
+    const cleanWeddingGroups = d => Object.fromEntries(WEDDING.map(([id, when, title]) => {
+      const g = obj(obj(d)[id]);
+      return [id, { when: str(g.when).replace(/\s+/g, ' ').trim() || when, title: str(g.title).replace(/\s+/g, ' ').trim() || title }];
+    }));
 
     const progressPlaces = ['GX Bank', 'Cash', 'ASB'];
     // Plan totals are stored in RM. The breakdown uses whole sen.
@@ -954,7 +959,8 @@ dialog.modal { width:min(440px,calc(100% - 24px)); }
       })),
       habits: d => ({ list: names(obj(d).list), log: dated(obj(d).log, v => obj(typeof v === 'string' ? {} : v)),
         // Checklist kahwin is kept in this record, so the database rules stay as they are
-        wedding: withIds(Array.isArray(obj(d).wedding) ? d.wedding : weddingStart(), w => ({ group: WEDDING.some(g => g[0] === w.group) ? w.group : 'm12', title: str(w.title), done: w.done === true })) }),
+        wedding: withIds(Array.isArray(obj(d).wedding) ? d.wedding : weddingStart(), w => ({ group: WEDDING.some(g => g[0] === w.group) ? w.group : 'm12', title: str(w.title), done: w.done === true })),
+        weddingGroups: cleanWeddingGroups(obj(d).weddingGroups) }),
       finance: d => ({
         money: { gxbank: num(obj(obj(d).money).gxbank), cash: num(obj(obj(d).money).cash), lastUpdated: str(obj(obj(d).money).lastUpdated) },
         items: withIds(obj(d).items, i => ({
@@ -976,11 +982,11 @@ dialog.modal { width:min(440px,calc(100% - 24px)); }
     // --- Between the app's variables and saved records ---
     const READ = {
       tasks: () => ({ lists: taskLists, items: tasks }), notes: () => notes, gym: () => trackerData, goals: () => goals,
-      habits: () => ({ list: habitList, log: globalHabitData, wedding: weddingItems }), finance: () => ({ money: moneySituation, items: debtsList }), pocket: () => pocket, settings: () => settings
+      habits: () => ({ list: habitList, log: globalHabitData, wedding: weddingItems, weddingGroups }), finance: () => ({ money: moneySituation, items: debtsList }), pocket: () => pocket, settings: () => settings
     };
     const WRITE = {
       tasks: d => { taskLists = d.lists; tasks = d.items; }, notes: d => { notes = d; }, gym: d => { trackerData = d; }, goals: d => { goals = d; },
-      habits: d => { habitList = d.list; globalHabitData = d.log; weddingItems = d.wedding; }, finance: d => { moneySituation = d.money; debtsList = d.items; }, pocket: d => { pocket = d; }, settings: d => { settings = d; }
+      habits: d => { habitList = d.list; globalHabitData = d.log; weddingItems = d.wedding; weddingGroups = d.weddingGroups; }, finance: d => { moneySituation = d.money; debtsList = d.items; }, pocket: d => { pocket = d; }, settings: d => { settings = d; }
     };
     const readJson = name => JSON.stringify(CLEAN[name](READ[name]()));
 
@@ -1042,7 +1048,11 @@ dialog.modal { width:min(440px,calc(100% - 24px)); }
     function loadCache(name, owner) {
       try {
         const c = JSON.parse(localStorage.getItem(cacheKey(owner, name)));
-        if (c && c.data) return { data: JSON.stringify(CLEAN[name](JSON.parse(c.data))), base: c.base || defaultJson(name), rev: num(c.rev) };
+        if (c && c.data) {
+          let base = defaultJson(name);
+          try { if (c.base) base = JSON.stringify(CLEAN[name](JSON.parse(c.base))); } catch (e) {}
+          return { data: JSON.stringify(CLEAN[name](JSON.parse(c.data))), base, rev: num(c.rev) };
+        }
       } catch (e) {}
       return { data: defaultJson(name), base: defaultJson(name), rev: 0 };
     }
@@ -1080,7 +1090,11 @@ dialog.modal { width:min(440px,calc(100% - 24px)); }
     // A device still on an older version of this page saves habits without the wedding checklist: keep ours
     function readRemote(name, payload) {
       const d = JSON.parse(payload);
-      if (name === 'habits' && d && !Array.isArray(d.wedding)) d.wedding = JSON.parse(sync[name].base).wedding;
+      if (name === 'habits' && d) {
+        const b = JSON.parse(sync[name].base);
+        if (!Array.isArray(d.wedding)) d.wedding = b.wedding;
+        if (!d.weddingGroups || typeof d.weddingGroups !== 'object') d.weddingGroups = b.weddingGroups;
+      }
       return JSON.stringify(CLEAN[name](d));
     }
     function takeRemote(name, rev, payload) {
@@ -3959,15 +3973,20 @@ function toggleNoteCheckbox(noteId, checkboxEl) {
     }
 
     // --- Checklist kahwin (saved with the habits record) ---
-    function renderWedding() {
+    function renderWeddingHero() {
       const done = weddingItems.filter(w => w.done).length, total = weddingItems.length;
       const next = WEDDING.find(g => weddingItems.some(w => w.group === g[0] && !w.done));
-      el('weddingHero').innerHTML = hero('Done', done + ' of ' + total, metric('Progress', (total ? Math.floor(100 * done / total) : 0) + '%') + metric('Next', next ? next[1] : total ? 'All done' : 'No items'));
-      el('weddingList').innerHTML = WEDDING.map(([group, when, title]) => {
+      const label = next ? (weddingGroups[next[0]]?.when || next[1]) : total ? 'All done' : 'No items';
+      el('weddingHero').innerHTML = hero('Done', done + ' of ' + total, metric('Progress', (total ? Math.floor(100 * done / total) : 0) + '%') + metric('Next', label));
+    }
+    function renderWedding() {
+      renderWeddingHero();
+      el('weddingList').innerHTML = WEDDING.map(([group, defaultWhen, defaultTitle]) => {
+        const g = weddingGroups[group] || { when: defaultWhen, title: defaultTitle };
         const items = weddingItems.filter(w => w.group === group), ticked = items.filter(w => w.done).length;
-        return `<section class="card wedding">${row(`<div class="grow"><h2>${escapeHtml(when)}</h2><small>${escapeHtml(title)}</small></div>`, `<span class="pill ${items.length && ticked === items.length ? 'b-green' : ''}">${ticked} of ${items.length}</span>`)}${bar(ticked / (items.length || 1))}
-          <div class="subs">${items.map(w => `<div class="subtask ${w.done ? 'done' : ''}"><div class="line">${checkBtn(w.done, `toggleWedding('${w.id}')`, 'Done: ' + w.title)}<textarea class="bare" rows="1" aria-label="Item" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}" oninput="fitWedding(this)" onchange="renameWedding('${w.id}',this)">${escapeHtml(w.title)}</textarea>${removeBtn(`deleteWedding('${w.id}')`)}</div></div>`).join('')}
-          <form class="adder" onsubmit="event.preventDefault();addWedding('${group}',this.elements.entry)"><input type="text" name="entry" class="input" placeholder="Add item" aria-label="Add item to ${escapeHtml(when)}" autocomplete="off"><button type="submit" class="btn soft">Add</button></form></div></section>`;
+        return `<section class="card wedding">${row(`<div class="grow"><h2><textarea class="bare" rows="1" aria-label="Section title" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();this.blur();}" oninput="fitWedding(this)" onchange="renameWeddingGroup('${group}','when',this)">${escapeHtml(g.when)}</textarea></h2><small><textarea class="bare" rows="1" aria-label="Section subtitle" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();this.blur();}" oninput="fitWedding(this)" onchange="renameWeddingGroup('${group}','title',this)">${escapeHtml(g.title)}</textarea></small></div>`, `<span class="pill ${items.length && ticked === items.length ? 'b-green' : ''}">${ticked} of ${items.length}</span>`)}${bar(ticked / (items.length || 1))}
+          <div class="subs">${items.map(w => `<div class="subtask ${w.done ? 'done' : ''}"><div class="line">${checkBtn(w.done, `toggleWedding('${w.id}')`, 'Done: ' + w.title)}<textarea class="bare" rows="1" aria-label="Item" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();this.blur();}" oninput="fitWedding(this)" onchange="renameWedding('${w.id}',this)">${escapeHtml(w.title)}</textarea>${removeBtn(`deleteWedding('${w.id}')`)}</div></div>`).join('')}
+          <form class="adder" onsubmit="event.preventDefault();addWedding('${group}',this.elements.entry)"><input type="text" name="entry" class="input" placeholder="Add item" aria-label="Add item to ${escapeHtml(g.when)}" autocomplete="off"><button type="submit" class="btn soft">Add</button></form></div></section>`;
       }).join('');
       el('weddingList').querySelectorAll('textarea').forEach(fitWedding);
     }
@@ -3978,6 +3997,20 @@ function toggleNoteCheckbox(noteId, checkboxEl) {
       w.done = !w.done;
       saveWedding();
       if (w.done && weddingItems.filter(x => x.group === w.group).every(x => x.done)) celebrate();
+    }
+    function renameWeddingGroup(group, key, field) {
+      if (!weddingGroups[group]) weddingGroups = cleanWeddingGroups(weddingGroups);
+      const g = weddingGroups[group], text = field.value.replace(/\s+/g, ' ').trim();
+      if (!g) return;
+      if (text) g[key] = text;
+      field.value = g[key];
+      fitWedding(field);
+      if (key === 'when') {
+        renderWeddingHero();
+        const add = field.closest('.wedding')?.querySelector('.adder input');
+        if (add) add.setAttribute('aria-label', 'Add item to ' + g.when);
+      }
+      saveSection('habits');
     }
     function renameWedding(id, field) { // no redraw: it would swallow the tap that ended the typing
       const w = weddingItems.find(x => x.id === id), title = field.value.replace(/\s+/g, ' ').trim();
