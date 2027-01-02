@@ -322,7 +322,7 @@ dialog.modal { inset:0; margin:auto; } dialog.modal[open] { display:block; } dia
 .mini { height:26px; border-radius:8px; font-size:12px; color:var(--text); } .mini:hover { background:var(--hover); } .mini.today { box-shadow:0 0 0 2px var(--bar); }
 .date { width:46px; text-align:center; flex:none; } .date b { font-size:18px; display:block; line-height:1.2; }
 /* Weekly timetable, saved with Settings */
-#trackerPlan { margin:20px 0; }
+#trackerPlan { margin:0 0 20px; }
 .plan { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:8px; }
 .plan-day { border:1px solid var(--line); background:var(--field); border-radius:14px; padding:10px 8px; display:flex; flex-direction:column; gap:8px; min-width:0; }
 .plan-day.today { box-shadow:0 0 0 2px var(--bar); border-color:transparent; }
@@ -681,8 +681,8 @@ dialog.modal { width:min(440px,calc(100% - 24px)); }
         <button type="button" class="btn primary" onclick="openTodayModal()">Log today</button></div></div>
       <div class="segments"><button type="button" id="view-month" onclick="changeView('month')">Month</button><button type="button" id="view-list" onclick="changeView('list')">List</button><button type="button" id="view-year" onclick="changeView('year')">Year</button></div>
       <div id="trackerHero"></div>
-      <div id="trackerPlan"></div>
       <div id="trackerBody" class="gap"></div>
+      <div id="trackerPlan"></div>
     </section>
 
     <section id="view-goals" class="view">
