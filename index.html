@@ -321,6 +321,30 @@ dialog.modal { inset:0; margin:auto; } dialog.modal[open] { display:block; } dia
 .mini-grid { display:grid; grid-template-columns:repeat(7,1fr); gap:3px; margin-top:10px; text-align:center; font-size:12px; color:var(--muted); }
 .mini { height:26px; border-radius:8px; font-size:12px; color:var(--text); } .mini:hover { background:var(--hover); } .mini.today { box-shadow:0 0 0 2px var(--bar); }
 .date { width:46px; text-align:center; flex:none; } .date b { font-size:18px; display:block; line-height:1.2; }
+/* Weekly timetable, saved with Settings */
+#trackerPlan { margin:20px 0; }
+.plan { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:8px; }
+.plan-day { border:1px solid var(--line); background:var(--field); border-radius:14px; padding:10px 8px; display:flex; flex-direction:column; gap:8px; min-width:0; }
+.plan-day.today { box-shadow:0 0 0 2px var(--bar); border-color:transparent; }
+.plan-day > b { font-size:13px; color:var(--muted); text-align:center; }
+.plan-day.today > b { color:var(--text); }
+.slots { display:flex; flex-direction:column; gap:6px; min-width:0; }
+.slot { border-radius:10px; padding:6px 8px; font-size:13px; font-weight:600; min-width:0; overflow-wrap:anywhere; background:var(--grey-bg); color:var(--grey); }
+.slot .line { gap:5px; align-items:flex-start; } .slot svg { width:16px; height:16px; flex:none; margin-top:1px; }
+.slot small { color:inherit; font-size:12px; font-weight:500; opacity:.85; margin-top:2px; }
+.slot.gym { background:var(--blue-bg); color:var(--blue); } .slot.grab { background:var(--green-bg); color:var(--green); } .slot.rest { background:var(--pink-bg); color:var(--pink); }
+.plan-day .free { font-size:13px; color:var(--muted); text-align:center; margin:auto 0; }
+.plan-edit { max-height:min(55dvh,460px); }
+.plan-edit .box { gap:8px; padding:10px 12px; }
+.plan-edit .times { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.plan-edit label { font-size:13px; }
+@media (max-width:980px) {
+  .plan { grid-template-columns:minmax(0,1fr); gap:6px; }
+  .plan-day { flex-direction:row; align-items:center; padding:8px 10px; }
+  .plan-day > b { width:40px; flex:none; text-align:left; }
+  .plan-day .slots { flex:1; flex-direction:row; flex-wrap:wrap; }
+  .plan-day .free { text-align:left; margin:0; }
+}
 
 /* Checklist kahwin */
 .wedding .bar { height:6px; }
@@ -657,6 +681,7 @@ dialog.modal { width:min(440px,calc(100% - 24px)); }
         <button type="button" class="btn primary" onclick="openTodayModal()">Log today</button></div></div>
       <div class="segments"><button type="button" id="view-month" onclick="changeView('month')">Month</button><button type="button" id="view-list" onclick="changeView('list')">List</button><button type="button" id="view-year" onclick="changeView('year')">Year</button></div>
       <div id="trackerHero"></div>
+      <div id="trackerPlan"></div>
       <div id="trackerBody" class="gap"></div>
     </section>
 
@@ -747,6 +772,12 @@ dialog.modal { width:min(440px,calc(100% - 24px)); }
       <label>Or type a routine<input type="text" id="gymRoutine" placeholder="e.g. Cardio" autocomplete="off"></label><button type="button" class="btn primary" onclick="saveGym()">Save workout</button></div></div>
     <div id="reasonContainer"><div class="stack"><div class="two"><button type="button" class="btn soft" onclick="setQuickReason('Rest Day')">Rest day</button><button type="button" class="btn soft" onclick="setQuickReason('Lazy')">Lazy</button></div>
       <label>Or type a reason<input type="text" id="skipReason" autocomplete="off"></label><button type="button" class="btn primary" onclick="saveSkip()">Save</button></div></div></div></div>
+
+  <div id="planModal" class="modal" role="dialog" aria-modal="true" aria-label="Weekly timetable"><div class="wide">
+    <div class="modal-header"><h2>Weekly timetable</h2><button type="button" class="icon-btn" onclick="closePlanModal()" aria-label="Close"><i data-i="close"></i></button></div>
+    <div class="stack"><div id="planEditList" class="scroll plan-edit"></div>
+      <button type="button" class="btn soft" onclick="addPlanRow()">+ Add to timetable</button>
+      <button type="button" class="btn primary" onclick="savePlan()">Save timetable</button></div></div></div>
 
   <div id="profileModal" class="modal" role="dialog" aria-modal="true" aria-label="Account and settings"><div>
     <div class="modal-header"><h2>Account and settings</h2><button type="button" class="icon-btn" onclick="closeProfileModal()" aria-label="Close"><i data-i="close"></i></button></div>
@@ -858,6 +889,18 @@ dialog.modal { width:min(440px,calc(100% - 24px)); }
       ['w1', 'Seminggu sebelum', 'Take a deep breath!', ['Collect baju nikah & reception', 'Collect hantaran', 'Confirm semua vendors', 'Pack personal essentials', 'Prepare barang untuk dibawa ke venue', 'Get enough rest', 'Spend time with family besar']],
       ['day', 'The wedding day', "It's finally your big day!", ['Jangan skip breakfast', 'Make sure dokumen nikah ready', 'Check cincin & hantaran']]
     ];
+    // Weekly timetable: day 1 = Monday ... 7 = Sunday, times as 24-hour HH:MM (empty = no set time)
+    const PLAN_KINDS = { gym: 'Workout', grab: 'Grab', rest: 'Rest', other: 'Other' };
+    const PLAN_START = [
+      { id: 'plan-mon', day: 1, kind: 'gym', title: 'Push · chest, shoulders, triceps', start: '16:30', end: '17:30' },
+      { id: 'plan-tue', day: 2, kind: 'gym', title: 'Pull · back, biceps', start: '16:30', end: '17:30' },
+      { id: 'plan-wed', day: 3, kind: 'gym', title: 'Legs', start: '16:30', end: '17:30' },
+      { id: 'plan-thu', day: 4, kind: 'grab', title: 'Grab', start: '16:30', end: '21:30' },
+      { id: 'plan-fri', day: 5, kind: 'grab', title: 'Grab', start: '16:30', end: '21:30' },
+      { id: 'plan-sat-1', day: 6, kind: 'grab', title: 'Grab', start: '11:00', end: '14:00' },
+      { id: 'plan-sat-2', day: 6, kind: 'grab', title: 'Grab', start: '18:00', end: '21:00' },
+      { id: 'plan-sun', day: 7, kind: 'gym', title: 'Light home dumbbell workout', start: '', end: '' }
+    ];
     const weddingStart = () => WEDDING.flatMap(([group, , , titles]) => titles.map((title, i) => ({ id: group + '-' + (i + 1), group, title, done: false })));
     const THEMES = ['light', 'blue', 'pink', 'sand', 'dark', 'midnight', 'plum', 'auto'];
 
@@ -873,6 +916,12 @@ dialog.modal { width:min(440px,calc(100% - 24px)); }
       return arr(list).map(x => ({ id: cleanId(obj(x).id), ...fn(obj(x)) })).filter(x => x.id && !seen.has(x.id) && seen.add(x.id));
     };
     const names = list => [...new Set(arr(list).map(x => str(x).trim()).filter(Boolean))];
+    const clock = v => /^([01]\d|2[0-3]):[0-5]\d$/.test(str(v)) ? str(v) : '';
+    const planOrder = (a, b) => a.day - b.day || (a.start || '99').localeCompare(b.start || '99');
+    const cleanPlan = list => withIds(list, x => {
+      const kind = Object.hasOwn(PLAN_KINDS, x.kind) ? x.kind : 'other', d = Math.round(num(x.day));
+      return { day: d >= 1 && d <= 7 ? d : 1, kind, title: str(x.title).trim().slice(0, 80) || PLAN_KINDS[kind], start: clock(x.start), end: clock(x.end) };
+    }).sort(planOrder);
     const dated = (map, fn) => Object.fromEntries(Object.keys(obj(map)).filter(day).sort().map(k => [k, fn(map[k])]).filter(x => x[1] != null));
 
     const progressPlaces = ['GX Bank', 'Cash', 'ASB'];
@@ -916,7 +965,9 @@ dialog.modal { width:min(440px,calc(100% - 24px)); }
       }),
       pocket: d => checkPocket(d),
       // look 2 = the Pocket-style design; themes picked for the old design start again at green
-      settings: d => ({ theme: obj(d).look === 2 && THEMES.includes(d.theme) ? d.theme : 'light', showFinance: obj(d).showFinance !== false, showGrab: obj(d).showGrab !== false, look: 2 })
+      settings: d => ({ theme: obj(d).look === 2 && THEMES.includes(d.theme) ? d.theme : 'light', showFinance: obj(d).showFinance !== false, showGrab: obj(d).showGrab !== false, look: 2,
+        // Weekly timetable for the Tracker page; an account that never saved one starts with the plan below
+        timetable: Array.isArray(obj(d).timetable) ? cleanPlan(d.timetable) : cleanPlan(PLAN_START) })
     };
     const SECTIONS = Object.keys(CLEAN);
     const DEFAULTS = { tasks: { lists: DEFAULT_LISTS, items: [] }, notes: [], gym: {}, goals: [], habits: { list: DEFAULT_HABITS, log: {} }, finance: {}, get pocket() { return emptyPocket(); }, settings: {} };
@@ -3793,11 +3844,58 @@ function toggleNoteCheckbox(noteId, checkboxEl) {
       } else {
         html = '<div class="year">' + MONTHS.map((name, m) => `<section class="card"><h3><button type="button" onclick="currentMonth=${m}; changeView('month')">${name}</button></h3><div class="mini-grid">${[...'MTWTFSS'].map(x => '<span>' + x + '</span>').join('')}${'<span></span>'.repeat(pad(m))}${list(m).map(d => { const k = key(m, d), i = dayInfo(k); return `<button type="button" class="mini ${i.gym ? 'gym' : i.grab ? 'grab' : i.rest ? 'rest' : ''} ${k === now ? 'today' : ''}" aria-label="${d} ${name}" onclick="openModal('${k}')">${d}</button>`; }).join('')}</div></section>`).join('') + '</div>';
       }
+      el('trackerPlan').innerHTML = renderPlan();
       el('trackerBody').innerHTML = html + `<div class="legend">${activityMark('gym', 'Workout')}${settings.showGrab ? activityMark('grab', 'Grab') : ''}${activityMark('rest', 'Rest')}</div>`;
       renderHome();
     }
     const refreshTracker = render;
     function filterListView(type) { currentListFilter = type; render(); }
+
+    // --- Weekly timetable (saved with Settings, so it syncs like the theme) ---
+    const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const PLAN_ICON = { gym: 'gym', grab: 'rider', rest: 'rest', other: 'calendar' };
+    let tempPlan = [];
+    function niceTime(t) {
+      if (!t) return '';
+      const [h, m] = t.split(':').map(Number);
+      return (h % 12 || 12) + ':' + String(m).padStart(2, '0') + ' ' + (h < 12 ? 'AM' : 'PM');
+    }
+    const slotTime = s => s.start && s.end ? niceTime(s.start) + ' – ' + niceTime(s.end) : niceTime(s.start) || (s.end ? 'Until ' + niceTime(s.end) : 'Any time');
+    function renderPlan() {
+      const slots = arr(settings.timetable).filter(s => settings.showGrab || s.kind !== 'grab'), today = (new Date().getDay() + 6) % 7 + 1;
+      const days = DAY_NAMES.map((name, i) => {
+        const mine = slots.filter(s => s.day === i + 1);
+        return `<div class="plan-day ${i + 1 === today ? 'today' : ''}"><b>${name}</b><div class="slots">${mine.map(s => `<div class="slot ${s.kind}" title="${escapeHtml(PLAN_KINDS[s.kind] + ': ' + s.title)}"><div class="line">${icon(PLAN_ICON[s.kind])}<span>${escapeHtml(s.title)}</span></div><small>${slotTime(s)}</small></div>`).join('') || '<span class="free">Free</span>'}</div></div>`;
+      }).join('');
+      return card('Weekly timetable', `<div class="plan">${days}</div>`, '<button type="button" class="btn link" onclick="openPlanModal()">Edit</button>');
+    }
+    function openPlanModal() {
+      tempPlan = arr(settings.timetable).map(s => ({ ...s }));
+      renderPlanEdit();
+      el('planModal').style.display = 'flex';
+    }
+    function closePlanModal() { el('planModal').style.display = 'none'; }
+    function renderPlanEdit() {
+      const opts = (list, on) => list.map(([v, t]) => `<option value="${v}" ${String(v) === String(on) ? 'selected' : ''}>${t}</option>`).join('');
+      el('planEditList').innerHTML = tempPlan.map((s, i) => `<div class="box">
+        <div class="line"><select aria-label="Day" onchange="tempPlan[${i}].day = Number(this.value)">${opts(DAY_NAMES.map((d, n) => [n + 1, d]), s.day)}</select><select aria-label="Type" onchange="tempPlan[${i}].kind = this.value">${opts(Object.entries(PLAN_KINDS), s.kind)}</select>${removeBtn(`tempPlan.splice(${i},1); renderPlanEdit()`)}</div>
+        <input type="text" value="${escapeHtml(s.title)}" placeholder="e.g. Push · chest, shoulders" aria-label="What" maxlength="80" oninput="tempPlan[${i}].title = this.value">
+        <div class="times"><label>From<input type="time" value="${s.start}" onchange="tempPlan[${i}].start = this.value"></label><label>To<input type="time" value="${s.end}" onchange="tempPlan[${i}].end = this.value"></label></div></div>`).join('') || '<small>Nothing planned yet. Add your first one below.</small>';
+    }
+    function addPlanRow() {
+      const last = tempPlan[tempPlan.length - 1];
+      tempPlan.push({ id: 'plan-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), day: last ? Math.min(7, last.day + 1) : 1, kind: 'gym', title: '', start: '', end: '' });
+      renderPlanEdit();
+      el('planEditList').lastElementChild.scrollIntoView({ block: 'nearest' });
+      el('planEditList').lastElementChild.querySelector('input').focus();
+    }
+    function savePlan() {
+      settings.timetable = cleanPlan(tempPlan);
+      saveSection('settings');
+      closePlanModal();
+      render();
+      showToast('Timetable saved');
+    }
 
     // --- Goals ---
     const GOAL_TINT = { career: 'blue', health: 'green', relationship: 'pink', money: 'orange', 'mental health': 'purple' };
